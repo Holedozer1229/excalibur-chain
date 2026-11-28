@@ -14,8 +14,17 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $RepoUrl = "https://github.com/Holedozer1229/excalibur-chain.git"
-$ReleaseLatest = "https://github.com/Holedozer1229/excalibur-chain/releases/latest/download/chain.jsonl.gz"
-$ReleaseTagged = "https://github.com/Holedozer1229/excalibur-chain/releases/download/chain-snapshot-2026-11-12/chain.jsonl.gz"
+$ReleaseTaggedFallback = "https://github.com/Holedozer1229/excalibur-chain/releases/download/chain-snapshot-2026-11-12/chain.jsonl.gz"
+# Newest chain snapshot: resolved at download time from the GitHub API (latest
+# chain-snapshot-* release). releases/latest is the newest CODE release and
+# carries no chain asset, so it must not be used here.
+$SnapshotTag = ""
+try {
+  $rels = Invoke-RestMethod -Uri "https://api.github.com/repos/Holedozer1229/excalibur-chain/releases?per_page=30" -UseBasicParsing
+  $SnapshotTag = ($rels | Where-Object { $_.tag_name -like "chain-snapshot-*" } | Select-Object -First 1).tag_name
+} catch { Write-Host "snapshot lookup failed, falling back to the 2026-11-12 snapshot..." -ForegroundColor Yellow }
+if ($SnapshotTag) { $SnapshotUrl = "https://github.com/Holedozer1229/excalibur-chain/releases/download/$SnapshotTag/chain.jsonl.gz"; Write-Host "newest chain snapshot: $SnapshotTag" }
+else { $SnapshotUrl = $ReleaseTaggedFallback }
 
 function Fail($msg) { Write-Host "BOOTSTRAP FAILED: $msg" -ForegroundColor Red; exit 1 }
 
@@ -66,7 +75,7 @@ if ((Test-Path $ChainFile) -and -not $Force) {
 } else {
   Write-Host "downloading chain snapshot (several hundred MB; this takes a while)..."
   $downloaded = $false
-  foreach ($url in @($ReleaseLatest, $ReleaseTagged)) {
+  foreach ($url in @($SnapshotUrl, $ReleaseTaggedFallback)) {
     try {
       Write-Host "  from $url"
       Invoke-WebRequest -Uri $url -OutFile $ChainGz -UseBasicParsing
