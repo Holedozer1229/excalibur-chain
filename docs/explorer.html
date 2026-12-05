@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EXCAL Block Explorer — Aetherion-Excalibur</title>
+<style>
+  :root {
+    --bg: #07070d;
+    --panel: #101018;
+    --panel2: #15151f;
+    --line: #262633;
+    --text: #e8e8ec;
+    --muted: #9a9aad;
+    --gold: #f5c518;
+    --cyan: #7fd0ff;
+    --cyan-dim: #4d8fb5;
+  }
+  * { box-sizing: border-box; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    max-width: 960px; margin: 0 auto; padding: 28px 18px 64px; line-height: 1.55;
+  }
+  a { color: var(--cyan); }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .86em; word-break: break-all; }
+  header { border-bottom: 1px solid var(--line); padding-bottom: 18px; margin-bottom: 20px; }
+  .wordmark { font-size: 1.9em; font-weight: 800; letter-spacing: .06em; margin: 0; }
+  .wordmark .gold { color: var(--gold); }
+  .wordmark .cyan { color: var(--cyan); }
+  .subtitle { color: var(--muted); margin: 6px 0 0; }
+  .nav { margin-top: 14px; font-size: .95em; }
+  .nav a { margin-right: 16px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 20px 0; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .stat .label { color: var(--muted); font-size: .8em; text-transform: uppercase; letter-spacing: .05em; }
+  .stat .value { font-size: 1.35em; font-weight: 700; margin-top: 4px; }
+  .stat .value.gold { color: var(--gold); }
+  .stat .value.cyan { color: var(--cyan); }
+  .stat .sub { color: var(--muted); font-size: .82em; margin-top: 2px; }
+  .searchrow { display: flex; gap: 10px; margin: 20px 0 8px; flex-wrap: wrap; }
+  .searchrow input {
+    flex: 1; min-width: 220px; background: var(--panel); color: var(--text);
+    border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 1em;
+  }
+  .searchrow button {
+    background: var(--gold); color: #111; font-weight: 700; border: 0;
+    border-radius: 8px; padding: 10px 18px; cursor: pointer; font-size: 1em;
+  }
+  .searchrow button.ghost { background: var(--panel2); color: var(--cyan); border: 1px solid var(--line); }
+  #searchMsg { color: var(--muted); font-size: .92em; min-height: 1.4em; margin: 0 0 8px; }
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-size: .82em; text-transform: uppercase; letter-spacing: .05em; background: var(--panel2); }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover { background: var(--panel2); }
+  tbody tr.selected { background: #1d1a10; }
+  td.num, th.num { text-align: right; }
+  .height { color: var(--gold); font-weight: 700; }
+  #detail {
+    display: none; margin-top: 22px; background: var(--panel);
+    border: 1px solid var(--gold); border-radius: 12px; padding: 20px 22px;
+  }
+  #detail h2 { margin: 0 0 4px; }
+  #detail h2 .gold { color: var(--gold); }
+  dl { margin: 12px 0; }
+  dt { color: var(--muted); font-size: .82em; text-transform: uppercase; letter-spacing: .05em; margin-top: 10px; }
+  dd { margin: 2px 0 0; }
+  .tx { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin: 12px 0; background: var(--panel2); }
+  .tx .txid { font-weight: 700; }
+  .out { margin: 6px 0 0 12px; color: var(--muted); }
+  .out b { color: var(--text); }
+  .locktag { display: inline-block; font-size: .78em; font-weight: 700; border: 1px solid var(--cyan-dim); color: var(--cyan); border-radius: 6px; padding: 1px 7px; margin-left: 8px; }
+  .fresh {
+    margin-top: 26px; padding: 14px 18px; border: 1px solid var(--line);
+    border-radius: 12px; background: var(--panel); color: var(--muted); font-size: .93em;
+  }
+  .fresh b { color: var(--text); }
+  footer { color: #8a8a96; font-size: .88em; margin-top: 30px; }
+  #loading { color: var(--muted); }
+  .err { color: #ff7d7d; }
+</style>
+</head>
+<body>
+<header>
+  <p class="wordmark"><span class="gold">AETHERION</span> &middot; <span class="cyan">EXCALIBUR</span></p>
+  <p class="subtitle">EXCAL block explorer &mdash; the Excalibur fork, opcode-free and quantum-resistant. Live chain data, no simulation.</p>
+  <p class="nav">
+    <a href="./">Offer page</a>
+    <a href="https://github.com/Holedozer1229/excalibur-chain">GitHub repo</a>
+    <a href="https://github.com/Holedozer1229/excalibur-chain/releases">Chain snapshots</a>
+  </p>
+</header>
+
+<div id="loading">Loading chain data&hellip;</div>
+<div id="app" style="display:none">
+  <div class="stats" id="stats"></div>
+
+  <div class="searchrow">
+    <input id="q" type="text" placeholder="Search by height (e.g. 53586) or block hash / txid" aria-label="Search by height or hash">
+    <button id="go">Search</button>
+    <button id="clear" class="ghost">Clear</button>
+  </div>
+  <p id="searchMsg"></p>
+
+  <table>
+    <thead>
+      <tr><th>Height</th><th>Block hash</th><th>Time (UTC)</th><th class="num">Txns</th></tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+
+  <div id="detail"></div>
+
+  <div class="fresh" id="fresh"></div>
+</div>
+
+<footer>
+  EXCAL is the coin of the Excalibur fork. 1 EXCAL = 100,000,000 swords.
+  Subsidy 50 EXCAL per block, halving every 210,000 blocks, max supply 21,000,000 EXCAL.
+  Block explorer data is generated from the canonical chain file by
+  <span class="mono">explorer/generate_explorer_data.py</span> in the repo.
+</footer>
+
+<script>
+const LOCK_NAMES = { "00": "PKH", "ff": "OPEN", "02": "PQH", "03": "HTLC", "04": "QHTLC", "05": "BRIDGE", "06": "KNOT", "07": "CTC" };
+let DATA = null;
+let byHeight = {};
+let byHash = {};
+
+function fmtExcal(v) {
+  return (v).toLocaleString("en-US", { maximumFractionDigits: 8 });
+}
+function fmtTime(unix) {
+  return new Date(unix * 1000).toISOString().replace("T", " ").replace(".000Z", "Z");
+}
+function shortHash(h) { return h.slice(0, 12) + "\u2026" + h.slice(-8); }
+function lockName(scriptHex) {
+  if (!scriptHex) return "";
+  const tag = scriptHex.slice(0, 2).toLowerCase();
+  return LOCK_NAMES[tag] || ("lock 0x" + tag);
+}
+function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+
+function renderStats() {
+  const issued = DATA.total_issued_excal;
+  const pct = (issued / 21000000 * 100).toFixed(2);
+  document.getElementById("stats").innerHTML = `
+    <div class="stat"><div class="label">Tip height</div><div class="value gold">${DATA.tip_height.toLocaleString()}</div><div class="sub mono">${esc(DATA.tip_hash.slice(0, 16))}&hellip;</div></div>
+    <div class="stat"><div class="label">Canonical blocks</div><div class="value">${DATA.canonical_blocks.toLocaleString()}</div><div class="sub">${DATA.orphan_records.toLocaleString()} orphan records excluded</div></div>
+    <div class="stat"><div class="label">Total issued</div><div class="value cyan">${fmtExcal(issued)} EXCAL</div><div class="sub">${pct}% of 21,000,000 max supply</div></div>
+    <div class="stat"><div class="label">Data as of</div><div class="value" style="font-size:1.05em">${esc(DATA.generated_at_utc.replace("T", " ").replace("Z", " UTC"))}</div><div class="sub">snapshot, tip ${DATA.tip_height.toLocaleString()}</div></div>`;
+}
+
+function renderRows() {
+  const tb = document.getElementById("rows");
+  tb.innerHTML = DATA.blocks.map(b => `
+    <tr data-height="${b.height}">
+      <td class="height">${b.height.toLocaleString()}</td>
+      <td class="mono">${esc(shortHash(b.hash))}</td>
+      <td>${esc(fmtTime(b.time))}</td>
+      <td class="num">${b.tx_count}</td>
+    </tr>`).join("");
+  tb.querySelectorAll("tr").forEach(tr => {
+    tr.addEventListener("click", () => showBlock(parseInt(tr.dataset.height, 10)));
+  });
+}
+
+function txHtml(tx) {
+  const outs = tx.outputs.map((o, i) => `
+    <div class="out">#${i} &mdash; <b>${fmtExcal(o.value_excal)} EXCAL</b>
+      (${o.value_swords.toLocaleString()} swords)
+      <span class="locktag">${esc(lockName(o.script_hex))}</span><br>
+      <span class="mono">${esc(o.script_hex)}</span>
+    </div>`).join("");
+  return `<div class="tx">
+    <div class="txid mono">${esc(tx.txid)}</div>
+    <div style="color:var(--muted); font-size:.9em">${tx.size_bytes.toLocaleString()} bytes &middot; ${tx.n_inputs} input${tx.n_inputs === 1 ? "" : "s"} &middot; ${tx.n_outputs} output${tx.n_outputs === 1 ? "" : "s"} &middot; node txid <span class="mono">${esc(tx.txid_node)}</span></div>
+    ${outs}
+  </div>`;
+}
+
+function showBlock(height) {
+  const b = byHeight[height];
+  const det = document.getElementById("detail");
+  if (!b) { det.style.display = "none"; return; }
+  document.querySelectorAll("#rows tr").forEach(tr =>
+    tr.classList.toggle("selected", parseInt(tr.dataset.height, 10) === height));
+  det.style.display = "block";
+  det.innerHTML = `
+    <h2>Block <span class="gold">${b.height.toLocaleString()}</span></h2>
+    <dl>
+      <dt>Hash</dt><dd class="mono">${esc(b.hash)}</dd>
+      <dt>Previous block</dt><dd class="mono">${esc(b.prev)}</dd>
+      <dt>Merkle root</dt><dd class="mono">${esc(b.merkle)}</dd>
+      <dt>Time</dt><dd>${esc(fmtTime(b.time))} (unix ${b.time})</dd>
+      <dt>Bits / Nonce</dt><dd class="mono">${esc(b.bits_hex)} / ${b.nonce}</dd>
+      <dt>Confirmations</dt><dd>${b.confirmations.toLocaleString()}</dd>
+      <dt>AuxPoW</dt><dd>${b.auxpow ? "yes (merge-mined)" : "no"}</dd>
+    </dl>
+    <h3>Transactions (${b.tx_count})</h3>
+    ${b.txs.map(txHtml).join("")}`;
+  det.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function search() {
+  const q = document.getElementById("q").value.trim().toLowerCase();
+  const msg = document.getElementById("searchMsg");
+  if (!q) { msg.textContent = ""; return; }
+  const lo = DATA.window_low_height, hi = DATA.tip_height;
+  if (/^\d+$/.test(q)) {
+    const h = parseInt(q, 10);
+    if (byHeight[h]) { msg.textContent = ""; showBlock(h); return; }
+    msg.textContent = `Height ${h.toLocaleString()} is not in this snapshot window (${lo.toLocaleString()}–${hi.toLocaleString()}). Download a full chain snapshot for older blocks.`;
+    return;
+  }
+  if (/^[0-9a-f]{6,64}$/.test(q)) {
+    const hit = DATA.blocks.find(b => b.hash.startsWith(q) || b.hash === q)
+      || DATA.blocks.flatMap(b => b.txs).find(t => t.txid.startsWith(q) || t.txid_node.startsWith(q));
+    if (hit) {
+      const b = hit.height !== undefined ? hit : DATA.blocks.find(x => x.txs.some(t => t.txid === hit.txid || t.txid_node === hit.txid_node));
+      msg.textContent = "";
+      showBlock(b.height);
+      return;
+    }
+    msg.textContent = `No block or transaction starting with "${esc(q)}" in this snapshot window (${lo.toLocaleString()}–${hi.toLocaleString()}).`;
+    return;
+  }
+  msg.textContent = "Enter a block height (number) or a hex hash / txid.";
+}
+
+fetch("explorer_data.json")
+  .then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+  .then(d => {
+    DATA = d;
+    DATA.blocks.forEach(b => { byHeight[b.height] = b; byHash[b.hash] = b; });
+    document.getElementById("loading").style.display = "none";
+    document.getElementById("app").style.display = "block";
+    renderStats();
+    renderRows();
+    document.getElementById("fresh").innerHTML =
+      `<b>Data is a snapshot as of ${esc(DATA.generated_at_utc.replace("T", " ").replace("Z", " UTC"))}, tip height ${DATA.tip_height.toLocaleString()}.</b> ` +
+      `This page covers the most recent ${DATA.window} canonical blocks (${DATA.window_low_height.toLocaleString()}–${DATA.tip_height.toLocaleString()}). ` +
+      `Full history: download a chain snapshot from the <a href="${esc(DATA.snapshot_url)}">chain-snapshot releases</a> ` +
+      `and verify against the node. Nothing here is simulated or estimated &mdash; every number comes from the canonical chain.`;
+    document.getElementById("go").addEventListener("click", search);
+    document.getElementById("q").addEventListener("keydown", e => { if (e.key === "Enter") search(); });
+    document.getElementById("clear").addEventListener("click", () => {
+      document.getElementById("q").value = "";
+      document.getElementById("searchMsg").textContent = "";
+      document.getElementById("detail").style.display = "none";
+      document.querySelectorAll("#rows tr").forEach(tr => tr.classList.remove("selected"));
+    });
+  })
+  .catch(err => {
+    document.getElementById("loading").innerHTML =
+      `<span class="err">Could not load explorer_data.json (${esc(err.message)}). The snapshot may still be deploying &mdash; try again in a few minutes.</span>`;
+  });
+</script>
+</body>
+</html>
