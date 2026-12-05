@@ -1,6 +1,6 @@
 # Sponsored Heights — Live Inventory
 
-Fork tip **53601** · via live RPC · board generated 2026-12-05 06:30 UTC · refreshed hourly.
+Fork tip **53619** · via live RPC · board generated 2026-12-05 07:30 UTC · refreshed hourly.
 
 Every height below is for sale at the price shown — the same
 price the payment watcher enforces (see [SPONSOR.md](SPONSOR.md)
@@ -12,24 +12,6 @@ sponsored block: height 25,889, delivered 2026-10-23).
 
 | Height | Price (sats) | Price (BTC) | Status |
 |-------:|-------------:|------------:|:-------|
-| 53603 | 21,000 | 0.00021 | OPEN |
-| 53604 | 21,000 | 0.00021 | OPEN |
-| 53605 | 21,000 | 0.00021 | OPEN |
-| 53606 | 21,000 | 0.00021 | OPEN |
-| 53607 | 21,000 | 0.00021 | OPEN |
-| 53608 | 21,000 | 0.00021 | OPEN |
-| 53609 | 21,000 | 0.00021 | OPEN |
-| 53610 | 21,000 | 0.00021 | OPEN |
-| 53611 | 21,000 | 0.00021 | OPEN |
-| 53612 | 21,000 | 0.00021 | OPEN |
-| 53613 | 21,000 | 0.00021 | OPEN |
-| 53614 | 21,000 | 0.00021 | OPEN |
-| 53615 | 21,000 | 0.00021 | OPEN |
-| 53616 | 21,000 | 0.00021 | OPEN |
-| 53617 | 21,000 | 0.00021 | OPEN |
-| 53618 | 21,000 | 0.00021 | OPEN |
-| 53619 | 21,000 | 0.00021 | OPEN |
-| 53620 | 21,000 | 0.00021 | OPEN |
 | 53621 | 21,000 | 0.00021 | OPEN |
 | 53622 | 21,000 | 0.00021 | OPEN |
 | 53623 | 21,000 | 0.00021 | OPEN |
@@ -132,6 +114,24 @@ sponsored block: height 25,889, delivered 2026-10-23).
 | 53720 | 21,000 | 0.00021 | OPEN |
 | 53721 | 21,000 | 0.00021 | OPEN |
 | 53722 | 21,000 | 0.00021 | OPEN |
+| 53723 | 21,000 | 0.00021 | OPEN |
+| 53724 | 21,000 | 0.00021 | OPEN |
+| 53725 | 21,000 | 0.00021 | OPEN |
+| 53726 | 21,000 | 0.00021 | OPEN |
+| 53727 | 21,000 | 0.00021 | OPEN |
+| 53728 | 21,000 | 0.00021 | OPEN |
+| 53729 | 21,000 | 0.00021 | OPEN |
+| 53730 | 21,000 | 0.00021 | OPEN |
+| 53731 | 21,000 | 0.00021 | OPEN |
+| 53732 | 21,000 | 0.00021 | OPEN |
+| 53733 | 21,000 | 0.00021 | OPEN |
+| 53734 | 21,000 | 0.00021 | OPEN |
+| 53735 | 21,000 | 0.00021 | OPEN |
+| 53736 | 21,000 | 0.00021 | OPEN |
+| 53737 | 21,000 | 0.00021 | OPEN |
+| 53738 | 21,000 | 0.00021 | OPEN |
+| 53739 | 21,000 | 0.00021 | OPEN |
+| 53740 | 21,000 | 0.00021 | OPEN |
 
 Next round height: **54,000** (0.01 BTC). The named premium lots (26,400, 30,000, 0.05 BTC) are behind the tip.
 Round heights (every 1,000th) are 0.01 BTC; all others
