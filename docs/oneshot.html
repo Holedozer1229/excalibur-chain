@@ -7,7 +7,7 @@ body{background:#0b0b0e;color:#e8e8ec;font-family:Georgia,serif;max-width:720px;
 h1{font-size:34px;margin:0 0 4px}.sub{color:#9a9aa5;font-size:15px;margin-bottom:28px}
 .prize{font-size:44px;color:#f2b705;margin:18px 0 4px}.prize small{font-size:18px;color:#e8e8ec}
 .bar{height:10px;background:#22222a;border-radius:5px;overflow:hidden;margin:14px 0 6px}
-.bar i{display:block;height:100%;background:#f2b705;width:11.69%}
+.bar i{display:block;height:100%;background:#f2b705;width:0.00%}
 table{width:100%;border-collapse:collapse;margin:18px 0}
 td{padding:7px 4px;border-bottom:1px solid #22222a;vertical-align:top}
 td:first-child{color:#9a9aa5;width:38%}
@@ -21,14 +21,14 @@ a{color:#f2b705}
 <div class="prize">3.125 BTC <small>to bc1qnfd75&hellip;</small></div>
 <div id="stale" style="display:none;border:1px solid #f2b705;border-radius:8px;padding:12px 14px;color:#f2b705;font-size:14px;margin-bottom:18px"></div>
 <div class="bar"><i id="barfill"></i></div>
-<div><span id="pct">11.69%</span> of the 2&sup3;&sup2; nonce space &middot; <span id="hashes">502M</span> hashes &middot; <span id="rate">0.42</span> MH/s &middot; ETA ~<span id="eta">151</span> min</div>
+<div><span id="pct">0.00%</span> of the 2&sup3;&sup2; nonce space &middot; <span id="hashes">0M</span> hashes &middot; <span id="rate">0.00</span> MH/s &middot; ETA ~<span id="eta">0</span> min</div>
 <table>
-<tr><td>Block height</td><td id="height">979013</td></tr>
-<tr><td>Previous block (tip)</td><td><code id="tip">000000000000000000004e403883602bd98e0303cda7413692f8b3b2f8fa98c9</code><br><span id="tipheight" style="color:#9a9aa5">height 979012</span></td></tr>
+<tr><td>Block height</td><td id="height">979014</td></tr>
+<tr><td>Previous block (tip)</td><td><code id="tip">000000000000000000015042188faaab9fb18f826a592565a64f327ed671e4f5</code><br><span id="tipheight" style="color:#9a9aa5">height 979013</span></td></tr>
 <tr><td>Bits / target</td><td><code id="bits">1701f0a3</code><br><code id="target">00000000000000000001f0a30000000000000000000000000000000000000000</code></td></tr>
-<tr><td>Coinbase txid</td><td><code id="coinbase">7cf54d08d2ef28079b1c018a7e4e926d746f61f2815ec059413bdacf73252955</code></td></tr>
-<tr><td>Best hash so far</td><td><code id="besthash">0000000ec289eb8e16b2debccb974333b08c8ade1c2ca41c1b1a2598d2fa0f5b</code><br><span id="bestnote" style="color:#9a9aa5">28 leading zero bits on this template (tier 1 near-miss). A block needs 79.</span></td></tr>
-<tr><td>Status</td><td id="status">RUNNING &middot; updated 2026-12-06 07:00:12 CST</td></tr>
+<tr><td>Coinbase txid</td><td><code id="coinbase">eb334016e97f8555dfa0a3cbe37e6b9d53d72e7615215bf23deb69ec1a2f209f</code></td></tr>
+<tr><td>Best hash so far</td><td><code id="besthash">00000c516b98aa5a20a314ebd53dcbad94964496b44334a5ebe0df2efd504683</code><br><span id="bestnote" style="color:#9a9aa5">20 leading zero bits on this template (tier 3 near-miss). A block needs 79.</span></td></tr>
+<tr><td>Status</td><td id="status">RUNNING &middot; updated 2026-12-06 07:05:13 CST</td></tr>
 </table>
 <div class="odds" id="odds">A full 2^32 sweep has about a 7 in 1,000,000,000,000,000 chance of a block. This is a lottery ticket, not a path. One shot per block, winner takes all. The template rolls to a fresh block every ~10 minutes.</div>
 <p class="note">The sweep grinds every nonce on this template. If one hash lands below target, the block is found and submitted, and the 3.125 BTC goes to the address above. The template rolls to a fresh block every ~10 minutes, so this page follows the rolling sweep. Live numbers come from the running sweep log. The first EXCAL sale lives at <a href="https://holedozer1229.github.io/excalibur-chain/">the offer page</a>.</p>
