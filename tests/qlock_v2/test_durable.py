@@ -1,6 +1,7 @@
 import multiprocessing
 import os
 import tempfile
+from contextlib import closing
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
@@ -103,8 +104,9 @@ class DurableReservationTests(unittest.TestCase):
         signer = self.signer()
         self.assertEqual(signer.reserve_next(), 0)
         import sqlite3
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db:
             db.execute("DELETE FROM burned_leaves WHERE leaf_index=0")
+            db.commit()
         with self.assertRaises(ReservationError):
             self.signer().reserve_next()
 
