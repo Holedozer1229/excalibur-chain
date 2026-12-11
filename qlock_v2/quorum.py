@@ -24,7 +24,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 )
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-from .authority import ReservationRequest
+from .authority import REQUEST_DOMAIN, ReservationRequest
 from .durable import ReservationError
 from .trifold import Trifold2Key
 
@@ -96,10 +96,21 @@ def verify_quorum_receipt(
     receipt: QuorumReservationReceipt,
     expected_request: ReservationRequest,
     witness_public_keys: Mapping[bytes, bytes],
+    expected_allocator_id: bytes,
 ) -> bool:
-    """Verify request binding, checkpoint hash, and 3 distinct pinned witnesses."""
+    """Verify request, allocator scope, record hash, checkpoint and 3 witnesses."""
     try:
-        if receipt.request != expected_request:
+        if receipt.request != expected_request or receipt.allocator_id != expected_allocator_id:
+            return False
+        if len(expected_allocator_id) != 32:
+            return False
+        expected_record_hash = _sha384(
+            RECORD_DOMAIN + receipt.request.encode()
+            + receipt.leaf_index.to_bytes(4, "big")
+            + receipt.sequence.to_bytes(8, "big")
+            + receipt.previous_checkpoint
+        )
+        if expected_record_hash != receipt.record_hash:
             return False
         expected_payload = checkpoint_payload(
             receipt.allocator_id, receipt.sequence, receipt.previous_checkpoint,
@@ -192,6 +203,42 @@ class WitnessStore:
     ) -> WitnessSignature:
         if _sha384(payload) != checkpoint_hash:
             raise QuorumError("checkpoint payload hash mismatch")
+        # Enforce this witness's provisioned scope from the signed bytes;
+        # do not trust the allocator to choose a matching scope.
+        prefix = len(CHECKPOINT_DOMAIN)
+        if len(payload) < prefix + 144:
+            raise QuorumError("truncated checkpoint payload")
+        payload_allocator = payload[prefix:prefix + 32]
+        payload_sequence = int.from_bytes(payload[prefix + 32:prefix + 40], "big")
+        payload_previous = payload[prefix + 40:prefix + 88]
+        payload_record = payload[prefix + 88:prefix + 136]
+        leaf_index = int.from_bytes(payload[prefix + 136:prefix + 140], "big")
+        request_length = int.from_bytes(payload[prefix + 140:prefix + 144], "big")
+        request_bytes = payload[prefix + 144:]
+        if payload_allocator != self.scope[-32:] or payload_sequence != sequence:
+            raise QuorumError("checkpoint does not match witness allocator scope or sequence")
+        if payload_previous != previous_hash or len(request_bytes) != request_length:
+            raise QuorumError("checkpoint link or request length mismatch")
+        req_prefix = len(REQUEST_DOMAIN)
+        if len(request_bytes) < req_prefix + 1 or request_bytes[:req_prefix] != REQUEST_DOMAIN:
+            raise QuorumError("invalid canonical reservation request")
+        signer_length = request_bytes[req_prefix]
+        cursor = req_prefix + 1 + signer_length
+        if len(request_bytes) != cursor + 32 + 48 + 4 + 32 + 48:
+            raise QuorumError("invalid reservation request length")
+        req_genesis = request_bytes[cursor:cursor + 32]
+        req_root = request_bytes[cursor + 32:cursor + 80]
+        req_capacity = int.from_bytes(request_bytes[cursor + 80:cursor + 84], "big")
+        if (req_genesis, req_root, req_capacity) != (
+            self.scope[:32], self.scope[32:80], int.from_bytes(self.scope[80:84], "big")
+        ):
+            raise QuorumError("reservation request differs from witness-pinned scope")
+        expected_record = _sha384(
+            RECORD_DOMAIN + request_bytes + leaf_index.to_bytes(4, "big")
+            + sequence.to_bytes(8, "big") + previous_hash
+        )
+        if expected_record != payload_record:
+            raise QuorumError("reservation record hash mismatch")
         signed = CHECKPOINT_DOMAIN + checkpoint_hash + payload
         with closing(self._connect()) as db:
             try:
@@ -349,7 +396,7 @@ class QuorumAllocator:
             record_hash=bytes(record_hash), checkpoint_hash=bytes(checkpoint_hash),
             checkpoint_payload=bytes(payload), signatures=signatures,
         )
-        if not verify_quorum_receipt(receipt, request, self.witness_public_keys):
+        if not verify_quorum_receipt(receipt, request, self.witness_public_keys, self.allocator.allocator_id):
             raise QuorumError("fewer than three valid witness signatures; signing must stop")
         return receipt
 
