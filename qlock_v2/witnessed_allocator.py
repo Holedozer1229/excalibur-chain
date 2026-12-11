@@ -163,6 +163,10 @@ class DurableWitnessedAllocator:
                 sequence INTEGER NOT NULL, checkpoint_hash BLOB NOT NULL,
                 next_leaf INTEGER NOT NULL)""")
             db.execute("INSERT OR IGNORE INTO allocator_meta VALUES(1,0,?,0)", (bytes(48),))
+            db.execute("""CREATE TABLE IF NOT EXISTS allocator_identity (
+                singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                genesis BLOB NOT NULL, root BLOB NOT NULL,
+                capacity INTEGER NOT NULL, signer_id TEXT NOT NULL)""")
             db.execute("""CREATE TABLE IF NOT EXISTS reservations (
                 request_id BLOB PRIMARY KEY, request BLOB NOT NULL, leaf_index INTEGER NOT NULL,
                 sequence INTEGER NOT NULL, checkpoint_hash BLOB NOT NULL,
@@ -203,6 +207,15 @@ class DurableWitnessedAllocator:
         with closing(_connect(self.path)) as db:
             db.execute("BEGIN IMMEDIATE")
             try:
+                identity = (bytes.fromhex(request["genesis"]), bytes.fromhex(request["root"]),
+                            request["capacity"], request["signer_id"])
+                bound = db.execute(
+                    "SELECT genesis, root, capacity, signer_id FROM allocator_identity WHERE singleton=1"
+                ).fetchone()
+                if bound is None:
+                    db.execute("INSERT INTO allocator_identity VALUES(1,?,?,?,?)", identity)
+                elif tuple(bound) != identity:
+                    raise AllocatorError("allocator is permanently bound to another genesis/root/capacity/signer")
                 meta = db.execute(
                     "SELECT sequence, checkpoint_hash, next_leaf FROM allocator_meta WHERE singleton=1"
                 ).fetchone()
@@ -294,6 +307,44 @@ class DurableWitnessedAllocator:
         if lose_response:
             raise TimeoutError("simulated lost response after durable commit")
         return json.loads(encoded.decode("ascii"))
+
+
+class WitnessedAuthorityTrifold2Signer:
+    """Experimental Trifold2 client that requires a verified 3-of-4 certificate."""
+
+    def __init__(self, key, signer_id: str, allocator: DurableWitnessedAllocator):
+        self.key = key
+        self.signer_id = signer_id
+        self.allocator = allocator
+
+    def sign_with_request_id(self, digest: bytes, request_id: bytes):
+        from .durable import ReservationError
+
+        if len(digest) != 48 or len(request_id) != 32:
+            raise ValueError("digest must be 48 bytes and request ID 32 bytes")
+        request = {
+            "genesis": self.key.genesis_hash.hex(),
+            "root": self.key.root.hex(),
+            "capacity": self.key.capacity,
+            "signer_id": self.signer_id,
+            "request_id": bytes(request_id).hex(),
+            "message_digest": bytes(digest).hex(),
+        }
+        try:
+            receipt = self.allocator.reserve(request)
+        except Exception as exc:
+            raise ReservationError("witnessed allocator unavailable; signing stopped") from exc
+        if not self.allocator.verify_receipt(receipt):
+            raise ReservationError("invalid 3-of-4 witness certificate; signing stopped")
+        checkpoint = receipt.get("checkpoint", {})
+        if checkpoint.get("request") != request:
+            raise ReservationError("witness certificate does not bind exact signing request")
+        leaf = checkpoint.get("leaf_index")
+        if isinstance(leaf, bool) or not isinstance(leaf, int) or not 0 <= leaf < self.key.capacity:
+            raise ReservationError("witness certificate leaf is outside Trifold2 capacity")
+        signature = self.key.sign(digest, leaf)
+        return leaf, signature, receipt
+
 
     def verify_receipt(self, receipt: dict) -> bool:
         try:
