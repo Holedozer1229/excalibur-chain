@@ -197,77 +197,100 @@ class DurableWitnessedAllocator:
     def reserve(self, request: dict, *, lose_response: bool = False) -> dict:
         request_bytes = self._request_bytes(request)
         request_id = bytes.fromhex(request["request_id"])
+        # Keep the allocator write lock across witness RPCs. Other allocator
+        # processes serialize here; a crash rolls back local state, while
+        # witness locks let an exact retry reconstruct the same checkpoint.
         with closing(_connect(self.path)) as db:
             db.execute("BEGIN IMMEDIATE")
-            meta = db.execute("SELECT sequence, checkpoint_hash, next_leaf FROM allocator_meta WHERE singleton=1").fetchone()
-            seq, head, next_leaf = int(meta[0]), bytes(meta[1]), int(meta[2])
-            self._check_witness_head(seq, head)
-            prior = db.execute(
-                "SELECT request, leaf_index, sequence, checkpoint_hash, certificate, state FROM reservations WHERE request_id=?",
-                (request_id,),
-            ).fetchone()
-            if prior:
-                if bytes(prior[0]) != request_bytes:
-                    db.execute("ROLLBACK")
-                    raise AllocatorError("request ID reused with different fields")
-                if prior[5] != "COMMITTED":
-                    db.execute("ROLLBACK")
-                    raise AllocatorError("pending reservation must be resumed after allocator recovery")
-                cert = json.loads(bytes(prior[4]).decode("ascii"))
-                db.execute("COMMIT")
-                if lose_response:
-                    raise TimeoutError("simulated lost response after durable commit")
-                return cert
-            pending = db.execute("SELECT request_id FROM reservations WHERE state='PENDING'").fetchone()
-            if pending:
-                db.execute("ROLLBACK")
-                raise AllocatorError("another checkpoint is pending; retry its exact request")
-            if next_leaf >= request["capacity"]:
-                db.execute("ROLLBACK")
-                raise AllocatorError("leaf capacity exhausted")
-            leaf = next_leaf
-            sequence = seq + 1
-            raw = {
-                "sequence": sequence, "previous_hash": head.hex(),
-                "request": request, "leaf_index": leaf,
-            }
-            checkpoint_hash = hashlib.sha384(DOMAIN + _canon(raw)).digest()
-            cp = Checkpoint(sequence, head, request, leaf, checkpoint_hash)
-            db.execute("INSERT INTO reservations VALUES(?,?,?,?,?,NULL,'PENDING')",
-                       (request_id, request_bytes, leaf, sequence, checkpoint_hash))
-            db.execute("COMMIT")
-
-        signatures = []
-        errors = []
-        for witness in self.witnesses:
             try:
-                signatures.append(witness.sign_checkpoint(cp))
-            except Exception as exc:
-                errors.append(exc)
-        cert = QuorumCertificate(cp, tuple(signatures))
-        if not cert.verify(self.pinned_keys):
-            raise AllocatorError("fewer than three valid witness signatures; sequence remains locked")
-        encoded = _canon({
-            "checkpoint": {
-                "sequence": sequence, "previous_hash": head.hex(),
-                "request": request, "leaf_index": leaf, "checkpoint_hash": checkpoint_hash.hex(),
-            },
-            "signatures": [
-                {"witness_id": s.witness_id, "public_key": s.public_key.hex(), "signature": s.signature.hex()}
-                for s in signatures
-            ],
-        })
-        with closing(_connect(self.path)) as db:
-            db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT sequence, checkpoint_hash, next_leaf FROM allocator_meta WHERE singleton=1").fetchone()
-            if int(row[0]) != seq or bytes(row[1]) != head or int(row[2]) != next_leaf:
-                db.execute("ROLLBACK")
-                raise AllocatorError("allocator state changed while checkpoint was being witnessed")
-            db.execute("UPDATE reservations SET certificate=?, state='COMMITTED' WHERE request_id=? AND checkpoint_hash=?",
-                       (encoded, request_id, checkpoint_hash))
-            db.execute("UPDATE allocator_meta SET sequence=?, checkpoint_hash=?, next_leaf=? WHERE singleton=1",
-                       (sequence, checkpoint_hash, leaf + 1))
-            db.execute("COMMIT")
+                meta = db.execute(
+                    "SELECT sequence, checkpoint_hash, next_leaf FROM allocator_meta WHERE singleton=1"
+                ).fetchone()
+                seq, head, next_leaf = int(meta[0]), bytes(meta[1]), int(meta[2])
+                prior = db.execute(
+                    "SELECT request, leaf_index, sequence, checkpoint_hash, certificate, state "
+                    "FROM reservations WHERE request_id=?", (request_id,)
+                ).fetchone()
+                if prior:
+                    if bytes(prior[0]) != request_bytes:
+                        raise AllocatorError("request ID reused with different fields")
+                    if prior[5] != "COMMITTED":
+                        raise AllocatorError("unexpected non-committed reservation row")
+                    receipt = json.loads(bytes(prior[4]).decode("ascii"))
+                    db.execute("COMMIT")
+                    if lose_response:
+                        raise TimeoutError("simulated lost response after durable commit")
+                    return receipt
+
+                pending = db.execute(
+                    "SELECT request_id FROM reservations WHERE state='PENDING'"
+                ).fetchone()
+                if pending:
+                    raise AllocatorError("allocator contains an unresolved pending checkpoint")
+                if next_leaf >= request["capacity"]:
+                    raise AllocatorError("leaf capacity exhausted")
+                leaf, sequence = next_leaf, seq + 1
+                raw = {
+                    "sequence": sequence, "previous_hash": head.hex(),
+                    "request": request, "leaf_index": leaf,
+                }
+                checkpoint_hash = hashlib.sha384(DOMAIN + _canon(raw)).digest()
+                cp = Checkpoint(sequence, head, request, leaf, checkpoint_hash)
+
+                # A witness may already have locked this exact checkpoint if
+                # the allocator crashed before its SQLite transaction committed.
+                # Any other ahead/forked witness state is a hard stop.
+                heads = [w.latest() for w in self.witnesses]
+                for witness_seq, witness_hash in heads:
+                    if witness_seq > seq and not (
+                        witness_seq == sequence and witness_hash == checkpoint_hash
+                    ):
+                        raise AllocatorError("allocator rollback or split-brain detected")
+                    if witness_seq == seq and witness_hash != head:
+                        raise AllocatorError("witness checkpoint disagrees with allocator head")
+                matching_base = sum(1 for witness_seq, witness_hash in heads
+                                    if witness_seq == seq and witness_hash == head)
+                matching_candidate = sum(1 for witness_seq, witness_hash in heads
+                                         if witness_seq == sequence and witness_hash == checkpoint_hash)
+                if matching_base + matching_candidate < QUORUM:
+                    raise AllocatorError("fewer than three witnesses can extend this exact history")
+
+                signatures = []
+                for witness in self.witnesses:
+                    try:
+                        signatures.append(witness.sign_checkpoint(cp))
+                    except AllocatorError:
+                        # A witness may already have signed this exact checkpoint
+                        # and returned it idempotently; any conflict is excluded.
+                        continue
+                cert = QuorumCertificate(cp, tuple(signatures))
+                if not cert.verify(self.pinned_keys):
+                    raise AllocatorError("fewer than three valid witness signatures; refusing allocation")
+
+                encoded = _canon({
+                    "checkpoint": {
+                        "sequence": sequence, "previous_hash": head.hex(),
+                        "request": request, "leaf_index": leaf,
+                        "checkpoint_hash": checkpoint_hash.hex(),
+                    },
+                    "signatures": [
+                        {"witness_id": sig.witness_id, "public_key": sig.public_key.hex(),
+                         "signature": sig.signature.hex()} for sig in signatures
+                    ],
+                })
+                db.execute(
+                    "INSERT INTO reservations VALUES(?,?,?,?,?,?,'COMMITTED')",
+                    (request_id, request_bytes, leaf, sequence, checkpoint_hash, encoded),
+                )
+                db.execute(
+                    "UPDATE allocator_meta SET sequence=?, checkpoint_hash=?, next_leaf=? WHERE singleton=1",
+                    (sequence, checkpoint_hash, leaf + 1),
+                )
+                db.execute("COMMIT")
+            except Exception:
+                if db.in_transaction:
+                    db.execute("ROLLBACK")
+                raise
         if lose_response:
             raise TimeoutError("simulated lost response after durable commit")
         return json.loads(encoded.decode("ascii"))
