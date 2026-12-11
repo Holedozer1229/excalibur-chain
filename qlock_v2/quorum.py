@@ -396,7 +396,7 @@ class QuorumAllocator:
             record_hash=bytes(record_hash), checkpoint_hash=bytes(checkpoint_hash),
             checkpoint_payload=bytes(payload), signatures=signatures,
         )
-        if not verify_quorum_receipt(receipt, request, self.witness_public_keys, self.allocator.allocator_id):
+        if not verify_quorum_receipt(receipt, request, self.witness_public_keys, self.allocator_id):
             raise QuorumError("fewer than three valid witness signatures; signing must stop")
         return receipt
 
@@ -502,7 +502,7 @@ class QuorumTrifold2Signer:
             message_digest=bytes(digest),
         )
         receipt = self.authority.reserve(request)
-        if not verify_quorum_receipt(receipt, request, self.witness_public_keys):
+        if not verify_quorum_receipt(receipt, request, self.witness_public_keys, self.authority.allocator_id):
             raise QuorumError("invalid witness quorum receipt; signing stopped")
         signature = self.key.sign(digest, receipt.leaf_index)
         return receipt.leaf_index, signature, receipt
