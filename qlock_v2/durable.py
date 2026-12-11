@@ -198,7 +198,7 @@ class DurableTrifold2Signer:
     def burned_indices(self) -> tuple[int, ...]:
         """Diagnostic view; never used to infer that an unrecorded leaf is safe."""
         try:
-            with self._connect() as db:
+            with closing(self._connect()) as db:
                 rows = db.execute(
                     "SELECT leaf_index FROM burned_leaves ORDER BY leaf_index"
                 ).fetchall()
@@ -208,7 +208,7 @@ class DurableTrifold2Signer:
 
     def next_index(self) -> int:
         try:
-            with self._connect() as db:
+            with closing(self._connect()) as db:
                 row = db.execute(
                     "SELECT next_index FROM signer_meta WHERE singleton=1"
                 ).fetchone()
