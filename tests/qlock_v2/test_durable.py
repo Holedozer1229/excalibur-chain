@@ -10,7 +10,7 @@ from qlock_v2.trifold import Trifold2Key, verify_trifold2
 
 
 def _reserve_in_process(path, seed, genesis):
-    key = Trifold2Key(seed, genesis, height=1)
+    key = Trifold2Key(seed, genesis, height=3)
     signer = DurableTrifold2Signer(key, path)
     return signer.reserve_next()
 
@@ -28,7 +28,7 @@ class DurableReservationTests(unittest.TestCase):
         self.path = os.path.join(self.tmp.name, "trifold2-state.sqlite")
         self.seed = bytes(range(32))
         self.genesis = bytes(reversed(range(32)))
-        self.key = Trifold2Key(self.seed, self.genesis, height=1)
+        self.key = Trifold2Key(self.seed, self.genesis, height=3)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -62,7 +62,8 @@ class DurableReservationTests(unittest.TestCase):
         self.assertEqual(self.signer().burned_indices(), (0,))
 
     def test_concurrent_threads_receive_unique_indices(self):
-        signer = self.signer()
+        key = Trifold2Key(self.seed, self.genesis, height=4)
+        signer = DurableTrifold2Signer(key, self.path)
         with ThreadPoolExecutor(max_workers=8) as pool:
             indices = list(pool.map(lambda _: signer.reserve_next(), range(30)))
         self.assertEqual(sorted(indices), list(range(30)))
@@ -87,7 +88,8 @@ class DurableReservationTests(unittest.TestCase):
         self.assertEqual(self.signer().reserve_next(), 1)
 
     def test_pool_exhaustion_fails_closed(self):
-        signer = self.signer()
+        small_key = Trifold2Key(self.seed, self.genesis, height=1)
+        signer = DurableTrifold2Signer(small_key, self.path)
         self.assertEqual([signer.reserve_next() for _ in range(3)], [0, 1, 2])
         with self.assertRaises(ReservationError):
             signer.reserve_next()
