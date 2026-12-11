@@ -119,7 +119,7 @@ The branch includes an experimental SQLite reference signer in `qlock_v2/durable
 5. Commit using SQLite `synchronous=FULL` before deriving or returning any signature.
 6. Only after the durable commit, construct the Lamport signature.
 
-Concurrent processes serialize through the database write lock. If the process crashes after commit but before returning a signature, the leaf remains burned. A failed signing attempt also leaves the reservation burned. Exhaustion, database errors, and mismatched network/root/capacity metadata fail closed.
+Concurrent processes serialize through the database write lock. If the process crashes after commit but before returning a signature, the leaf remains burned. A failed signing attempt also leaves the reservation burned. The implementation verifies that the burn ledger is exactly the contiguous prefix `[0, next_index)` and refuses to sign if records are missing or inconsistent. Exhaustion, database errors, and mismatched network/root/capacity metadata fail closed. The reference signer refuses non-POSIX platforms and should only be tested on a local filesystem with reliable SQLite locking and fsync semantics.
 
 **Critical limitation:** SQLite durability does not prevent rollback to an older database backup, deletion/replacement of the state file, malicious local modification, VM snapshot rollback, or cloned signer state on another device. Those can re-enable already-used leaf indices. A production design needs independently protected anti-rollback state (for example, a hardware-backed monotonic counter or a separately administered append-only remote reservation service), a secure backup/restore protocol, and tested wallet integration. Do not treat this reference signer as safe for funds.
 
