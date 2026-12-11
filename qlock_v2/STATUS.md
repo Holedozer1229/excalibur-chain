@@ -15,19 +15,20 @@
 - Added experimental SQLite-backed durable reservation: cross-process `BEGIN IMMEDIATE` serialization, `synchronous=FULL`, monotonic next-index state, burn-before-sign commit, root/network/capacity binding, private file permissions, deterministic connection closure, POSIX-only storage guard, and fail-closed errors.
 - Added a contiguous-ledger integrity check: if burned rows do not exactly cover `[0, next_index)`, signing refuses to continue.
 - Added tests for thread/process contention, restart recovery, abrupt process exit after reservation, failed signing, pool exhaustion, state identity mismatch, file permissions, and a corrupted/missing burn-record fail-closed case.
+- Added an experimental authority client that binds requests to network genesis, Trifold root, capacity, signer ID, 32-byte idempotency request ID, and message digest; it verifies a pinned Ed25519 authority signature before signing and fails closed on outage or invalid receipt. Six client tests and an in-memory test authority were added. These tests have not yet been run against the checked-in repository suite.
 - A separate local Python 3.13 harness mirroring the reservation implementation passed 9 lifecycle checks (restart, crash-after-commit, thread/process uniqueness, failed signing, exhaustion, ledger corruption, root binding, and permissions). This is not a substitute for running the checked-in repository suite. The latest observed GitHub Actions run (#19, commit `682df33`) failed; the job reported no steps and its log artifact was unavailable, so the failure cause is unknown and CI remains unverified.
 - Initial unit tests for serialization, descriptor round trips, domain separation, Trifold2 valid signatures, mutation rejection, and the exact HKDF salt.
-- Added a branch-scoped GitHub Actions test workflow. The latest observed GitHub Actions run failed before reporting job steps or logs; CI remains unverified and no CI pass is claimed.
+- Added a branch-scoped GitHub Actions test workflow. The latest observed prior run (#19, commit `682df33`) failed without steps or retrievable logs; the cause is unknown. The new authority-client tests have not yet been observed passing in CI.
 
 ## Explicitly not implemented / not approved
 
-- Production-grade anti-rollback protection for signer state. The design proposal is documented in `docs/security/QLOCK_V2_ANTI_ROLLBACK.md`; neither a hardware monotonic counter nor an independently witnessed append-only reservation authority has been selected, implemented, or tested. A restored/rolled-back database can still cause reuse.
-- Integration into the wallet's actual signing path, backup/restore policy, state-file migration, and operational recovery procedures.
+- Production-grade anti-rollback protection for signer state. `qlock_v2/authority.py` now contains a client-side receipt-verification interface, but no durable remote allocator, witness quorum, signed checkpoint consistency proof, or service deployment exists. The test authority is an in-memory test double, not rollback resistant. The design proposal is documented in `docs/security/QLOCK_V2_ANTI_ROLLBACK.md`. A restored/rolled-back allocator database can still cause reuse.
+- Integration into the wallet's actual signing path, backup/restore policy, state-file migration, and operational recovery procedures. The new authority client is not wired into the wallet.
 - V2 KNOT point-generation mapping from the full 256-bit `t_star` range. The commitment helper accepts canonical point bytes; it does not pretend the existing V1 128-bit point function is a V2 implementation.
 - QHTLC2 witness parser, claim/recovery consensus validation, timeout/reorg state transitions, and chainstate integration.
 - Full canonical transaction parser integration with EXCAL transaction and UTXO structures.
 - Independently generated, checked-in known-answer vectors.
-- Second independent implementation, differential/fuzz/property tests, and formal cryptographic review.
+- Witness proof verification and checkpoint gossip/consistency protocol; second independent implementation, differential/fuzz/property tests, and formal cryptographic review.
 
 ## Deployment boundary
 
