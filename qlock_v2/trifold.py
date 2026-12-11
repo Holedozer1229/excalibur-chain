@@ -27,7 +27,7 @@ def _public(secret: bytes) -> bytes:
 def _leaf_hash(pubkeys: list[bytes]) -> bytes:
     if len(pubkeys) != SECRETS_PER_LEAF or any(len(x) != 48 for x in pubkeys):
         raise ValueError("leaf requires exactly 768 SHA-384 public elements")
-    return tagged_hash(b"OTS-LEAF", *pubkeys)
+    return tagged_hash(b"OTS-LEAF", b"".join(pubkeys))
 
 def _parent(a: bytes, b: bytes, c: bytes) -> bytes:
     if any(len(x) != 48 for x in (a,b,c)):
