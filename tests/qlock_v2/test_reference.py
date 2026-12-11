@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import unittest
 from qlock_v2.core import KNOT2, QHTLC2, compact_size, message_digest, tagged_hash
 from qlock_v2.trifold import Trifold2Key, verify_trifold2
@@ -45,6 +47,14 @@ class CoreTests(unittest.TestCase):
         self.assertNotEqual(h, message_digest(**args))
 
 class TrifoldTests(unittest.TestCase):
+    def test_hkdf_extract_uses_exact_genesis_hash_salt(self):
+        seed = bytes(range(32))
+        genesis = bytes(reversed(range(32)))
+        key = Trifold2Key(seed, genesis, height=1)
+        # Independent direct HMAC calculation of RFC 5869 HKDF-Extract.
+        expected_prk = hmac.new(genesis, seed, hashlib.sha384).digest()
+        self.assertEqual(key._prk, expected_prk)
+
     def test_sign_verify_and_adversarial_mutations(self):
         seed, genesis, digest = bytes(range(32)), bytes(reversed(range(32))), b"m"*48
         key = Trifold2Key(seed, genesis, height=1)
