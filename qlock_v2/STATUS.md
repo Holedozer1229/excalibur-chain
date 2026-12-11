@@ -18,7 +18,7 @@
 - Added an experimental authority client that binds requests to network genesis, Trifold root, capacity, signer ID, 32-byte idempotency request ID, and message digest; it verifies a pinned Ed25519 authority signature before signing and fails closed on outage or invalid receipt. Six client tests and an in-memory test authority were added. These tests have not yet been run against the checked-in repository suite.
 - A separate local Python 3.13 harness mirroring the reservation implementation passed 9 lifecycle checks (restart, crash-after-commit, thread/process uniqueness, failed signing, exhaustion, ledger corruption, root binding, and permissions). This is not a substitute for running the checked-in repository suite. The latest observed GitHub Actions run (#19, commit `682df33`) failed; the job reported no steps and its log artifact was unavailable, so the failure cause is unknown and CI remains unverified.
 - Initial unit tests for serialization, descriptor round trips, domain separation, Trifold2 valid signatures, mutation rejection, and the exact HKDF salt.
-- Added a branch-scoped GitHub Actions test workflow. The latest observed prior run (#19, commit `682df33`) failed without steps or retrievable logs; the cause is unknown. The new authority-client tests have not yet been observed passing in CI.
+- Added a branch-scoped GitHub Actions test workflow. Runs #21–#23, including the run for the authority-client changes, all failed before reporting any job steps; job logs were unavailable. The cause is unknown. The authority-client tests have not been observed passing in CI.
 
 ## Explicitly not implemented / not approved
 
