@@ -87,6 +87,22 @@ class DurableTrifold2Signer:
         except (sqlite3.Error, OSError) as exc:
             raise ReservationError("cannot open durable signer state") from exc
 
+    @staticmethod
+    def _validate_burned_prefix(db: sqlite3.Connection, next_index: int, capacity: int) -> None:
+        if isinstance(next_index, bool) or not isinstance(next_index, int):
+            raise ReservationError("signer-state next index is not an integer")
+        if not 0 <= next_index <= capacity:
+            raise ReservationError("signer-state next index is outside tree capacity")
+        count, first, last = db.execute(
+            "SELECT COUNT(*), MIN(leaf_index), MAX(leaf_index) FROM burned_leaves"
+        ).fetchone()
+        if next_index == 0:
+            valid = count == 0 and first is None and last is None
+        else:
+            valid = count == next_index and first == 0 and last == next_index - 1
+        if not valid:
+            raise ReservationError("burned-leaf ledger is inconsistent; refusing to sign")
+
     def _initialize(self) -> None:
         try:
             with closing(self._connect()) as db:
@@ -119,6 +135,8 @@ class DurableTrifold2Signer:
                     raise ReservationError(
                         "state database belongs to a different genesis, root, or tree capacity"
                     )
+                if row is not None:
+                    self._validate_burned_prefix(db, row[3], self.key.capacity)
                 db.execute("COMMIT")
         except ReservationError:
             raise
@@ -136,6 +154,7 @@ class DurableTrifold2Signer:
                 if row is None or row[1] != self.key.capacity:
                     raise ReservationError("signer-state metadata missing or inconsistent")
                 index, capacity = row
+                self._validate_burned_prefix(db, index, capacity)
                 if index >= capacity:
                     raise ReservationError("Trifold2 one-time leaf pool exhausted")
                 db.execute(
