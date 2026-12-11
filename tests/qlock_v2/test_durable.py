@@ -99,6 +99,15 @@ class DurableReservationTests(unittest.TestCase):
         with self.assertRaises(ReservationError):
             DurableTrifold2Signer(other, self.path)
 
+    def test_missing_burn_record_fails_closed(self):
+        signer = self.signer()
+        self.assertEqual(signer.reserve_next(), 0)
+        import sqlite3
+        with sqlite3.connect(self.path) as db:
+            db.execute("DELETE FROM burned_leaves WHERE leaf_index=0")
+        with self.assertRaises(ReservationError):
+            self.signer().reserve_next()
+
     def test_database_permissions_are_private(self):
         self.signer()
         if os.name == "posix":
