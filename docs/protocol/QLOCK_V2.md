@@ -77,16 +77,16 @@ The implementation must specify and test canonical CompactSize rules, bounds, in
 ### 4.1 Key and one-time signature
 
 - Master seed: exactly 32 bytes from a CSPRNG.
-- Compute `PRK = HKDF-Extract(salt=network_genesis_hash[32], IKM=master_seed[32])`.
+- Compute `PRK = HKDF-Extract(salt=network_genesis_hash[32], IKM=master_seed[32])` exactly as RFC 5869.
 - For leaf index `j`, derive `leaf_seed = HKDF-Expand(PRK, "EXCAL/QLOCK/V2/OTS-SECRET\\0" || network_genesis_hash || uint32_be(j), 48)`.
 - For bit position `i` in `0..383` and side `b` in `{0,1}`, derive `S[i,b] = HMAC-SHA384(leaf_seed, "EXCAL/QLOCK/V2/OTS-SECRET\\0" || uint16_be(i) || byte(b))`.
 - Public element: `P[i,b] = SHA384("EXCAL/QLOCK/V2/OTS-PUBLIC\\0" || S[i,b])`.
 - Lamport message width: 384 bits, taken from the 48-byte V2 message digest in most-significant-bit-first order.
-- A signature reveals exactly one 48-byte secret for each message bit. Verification checks every revealed secret against its corresponding public element and verifies the authenticated leaf path.
+- A signature reveals one 48-byte secret and carries the opposite 48-byte public element for each message bit. Verification hashes each revealed secret, combines it with the supplied opposite public element, and authenticates the resulting leaf.
 
 ### 4.2.1 Trifold2 signature wire format
 
-A signature is exactly: `height[1] || leaf_index[4, big-endian] || 384 revealed secrets[18432] || ternary authentication path[576]`. The path is leaf-to-root; at each level it contains the two non-selected child hashes in ascending child-slot order. Total size at height 6: **19,013 bytes** (1 + 4 + 18,432 + 6 × 2 × 48). The verifier derives the selected child slot from the corresponding base-3 digit of `leaf_index`. Reject any other length, height, index, or non-canonical path ordering.
+A signature is exactly: `height[1] || leaf_index[4, big-endian] || 384 pairs[96 bytes each] || ternary authentication path[height × 96]`. Each pair is `revealed_secret[48] || opposite_public_element[48]`. The path is leaf-to-root; at each level it contains the two non-selected child hashes in ascending child-slot order. Total size at height 6: **37,445 bytes** (5 + 384 × 96 + 6 × 2 × 48). The verifier derives the selected child slot from the corresponding base-3 digit of `leaf_index`. Reject any other length, height, index, or non-canonical path ordering.
 
 No leaf may sign more than one message. The wallet must atomically reserve and durably fsync the leaf index **before** constructing or returning any signature. A crash may burn a leaf; it must never make a leaf available again.
 
@@ -209,4 +209,4 @@ No activation, wallet default change, or balance migration until all gates pass:
 7. external cryptographic and consensus review;
 8. documented activation mechanism, node upgrade policy, and explicit project-owner authorization.
 
-**Current gate status:** specification draft only. No V2 implementation, checked-in vectors, independent implementation, audit, activation, or migration is claimed by this document.
+**Current gate status:** draft reference code exists for serialization, descriptors, hashing, and Trifold2. No independently verified vectors, independent implementation, audit, activation, or migration is claimed by this document.
