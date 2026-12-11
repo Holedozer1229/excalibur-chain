@@ -1,3 +1,4 @@
+import hashlib
 import shutil
 import tempfile
 import unittest
@@ -13,6 +14,8 @@ from qlock_v2.quorum import (
     QuorumAllocator,
     QuorumError,
     QuorumTrifold2Signer,
+    RECORD_DOMAIN,
+    checkpoint_payload,
     WitnessStore,
     verify_quorum_receipt,
 )
@@ -220,8 +223,20 @@ class QuorumAllocatorTests(unittest.TestCase):
 
     def test_witness_refuses_request_from_another_pinned_scope(self):
         request = replace(self.request(13), genesis_hash=b"X" * 32)
+        sequence, leaf = 1, 0
+        previous = self.allocator.genesis_checkpoint
+        record_hash = hashlib.sha384(
+            RECORD_DOMAIN + request.encode() + leaf.to_bytes(4, "big")
+            + sequence.to_bytes(8, "big") + previous
+        ).digest()
+        payload = checkpoint_payload(
+            self.allocator_id, sequence, previous, record_hash, request, leaf
+        )
+        checkpoint_hash = hashlib.sha384(payload).digest()
         with self.assertRaises(QuorumError):
-            self.allocator.reserve(request)
+            self.witnesses[0].sign_checkpoint(
+                sequence, previous, payload, checkpoint_hash
+            )
 
     def test_trifold_signer_uses_verified_quorum_before_signing(self):
         key = Trifold2Key(bytes(range(32)), bytes(reversed(range(32))), height=2)
