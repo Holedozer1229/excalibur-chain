@@ -8,6 +8,7 @@ back, copied from an older backup, or maliciously modified.
 from __future__ import annotations
 
 import os
+from contextlib import closing
 import sqlite3
 import stat
 import time
@@ -83,7 +84,7 @@ class DurableTrifold2Signer:
 
     def _initialize(self) -> None:
         try:
-            with self._connect() as db:
+            with closing(self._connect()) as db:
                 db.execute("""
                     CREATE TABLE IF NOT EXISTS signer_meta (
                         singleton INTEGER PRIMARY KEY CHECK(singleton=1),
