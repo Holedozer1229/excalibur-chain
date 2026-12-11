@@ -1,4 +1,4 @@
-<escape>{
+{
   "protocol": "EXCAL Q-LOCK V2",
   "status": "draft reference vectors; not independently cross-implemented",
   "hash": "SHA-384",
@@ -39,11 +39,11 @@
     "point_coordinates_signed_q64_hex": [
       "0000000000000002fba7dec9bd04d676",
       "00000000000000002ab1ea7ff0db60f0",
-      "00000000000000000153b75d6d7510bc0"
+      "0000000000000000153b75d6d7510bc0"
     ],
     "point_bytes_hex": "0000000000000002fba7dec9bd04d67600000000000000002ab1ea7ff0db60f00000000000000000153b75d6d7510bc0",
     "commitment_hex": "8251021dc21234328133a1fe0c3cae724c75db18c69ac98fbe68a1a13b0832c131fb1e7027ea65ab81e3c293bc9398b4",
     "descriptor_length_bytes": 89,
     "output_hex": "162c8ee6cf14d6719f6ea57416309ad78f75d34244dbe1d1839b281083646fa476caa62874b513e3e6e197e69f4fc6ce59"
   }
-}</escape>
+}
