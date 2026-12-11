@@ -86,7 +86,7 @@ class QuorumAllocatorTests(unittest.TestCase):
     def test_three_of_four_receipt_verifies(self):
         receipt = self.allocator.reserve(self.request(1))
         self.assertGreaterEqual(len(receipt.signatures), QUORUM_SIZE)
-        self.assertTrue(verify_quorum_receipt(receipt, self.request(1), self.public_keys))
+        self.assertTrue(verify_quorum_receipt(receipt, self.request(1), self.public_keys, self.allocator_id))
         self.assertEqual(receipt.leaf_index, 0)
         self.assertEqual(receipt.sequence, 1)
 
@@ -110,7 +110,7 @@ class QuorumAllocatorTests(unittest.TestCase):
         recovered = transport.reserve(request)
         self.assertEqual(recovered.leaf_index, 0)
         self.assertEqual(recovered.sequence, 1)
-        self.assertTrue(verify_quorum_receipt(recovered, request, self.public_keys))
+        self.assertTrue(verify_quorum_receipt(recovered, request, self.public_keys, self.allocator_id))
 
     def test_idempotency_key_cannot_bind_two_digests(self):
         request = self.request(3)
@@ -138,7 +138,7 @@ class QuorumAllocatorTests(unittest.TestCase):
             self.allocator_id, self.witnesses,
         )
         first = self.allocator.reserve(self.request(6))
-        self.assertTrue(verify_quorum_receipt(first, self.request(6), self.public_keys))
+        self.assertTrue(verify_quorum_receipt(first, self.request(6), self.public_keys, self.allocator_id))
         with self.assertRaises(QuorumError):
             other.reserve(self.request(7))
 
@@ -148,7 +148,7 @@ class QuorumAllocatorTests(unittest.TestCase):
             receipts = list(pool.map(self.allocator.reserve, requests))
         self.assertEqual(sorted(r.leaf_index for r in receipts), list(range(16)))
         self.assertEqual(sorted(r.sequence for r in receipts), list(range(1, 17)))
-        self.assertTrue(all(verify_quorum_receipt(r, r.request, self.public_keys) for r in receipts))
+        self.assertTrue(all(verify_quorum_receipt(r, r.request, self.public_keys, self.allocator_id) for r in receipts))
 
 
     def test_concurrent_reservations_across_processes_are_unique(self):
@@ -176,7 +176,7 @@ class QuorumAllocatorTests(unittest.TestCase):
         finally:
             witness.sign_checkpoint = original
         self.assertEqual(len(receipt.signatures), 3)
-        self.assertTrue(verify_quorum_receipt(receipt, self.request(8), self.public_keys))
+        self.assertTrue(verify_quorum_receipt(receipt, self.request(8), self.public_keys, self.allocator_id))
 
     def test_partial_quorum_recovers_only_on_exact_retry(self):
         originals = [w.sign_checkpoint for w in self.witnesses]
@@ -192,20 +192,36 @@ class QuorumAllocatorTests(unittest.TestCase):
             for witness, original in zip(self.witnesses, originals):
                 witness.sign_checkpoint = original
         receipt = self.allocator.reserve(request)
-        self.assertTrue(verify_quorum_receipt(receipt, request, self.public_keys))
+        self.assertTrue(verify_quorum_receipt(receipt, request, self.public_keys, self.allocator_id))
         self.assertEqual(receipt.leaf_index, 0)
 
     def test_two_signatures_are_not_a_quorum(self):
         receipt = self.allocator.reserve(self.request(10))
         insufficient = replace(receipt, signatures=receipt.signatures[:2])
-        self.assertFalse(verify_quorum_receipt(insufficient, receipt.request, self.public_keys))
+        self.assertFalse(verify_quorum_receipt(insufficient, receipt.request, self.public_keys, self.allocator_id))
 
     def test_tampered_signature_is_rejected(self):
         receipt = self.allocator.reserve(self.request(11))
         first = receipt.signatures[0]
         altered_first = replace(first, signature=b"\x00" * 64)
         altered = replace(receipt, signatures=(altered_first,) + receipt.signatures[1:])
-        self.assertFalse(verify_quorum_receipt(altered, receipt.request, self.public_keys))
+        self.assertFalse(verify_quorum_receipt(altered, receipt.request, self.public_keys, self.allocator_id))
+
+    def test_receipt_record_hash_and_allocator_scope_are_recomputed(self):
+        receipt = self.allocator.reserve(self.request(12))
+        wrong_record = replace(receipt, record_hash=b"X" * 48)
+        wrong_allocator = replace(receipt, allocator_id=b"Y" * 32)
+        self.assertFalse(verify_quorum_receipt(
+            wrong_record, receipt.request, self.public_keys, self.allocator_id
+        ))
+        self.assertFalse(verify_quorum_receipt(
+            wrong_allocator, receipt.request, self.public_keys, self.allocator_id
+        ))
+
+    def test_witness_refuses_request_from_another_pinned_scope(self):
+        request = replace(self.request(13), genesis_hash=b"X" * 32)
+        with self.assertRaises(QuorumError):
+            self.allocator.reserve(request)
 
     def test_trifold_signer_uses_verified_quorum_before_signing(self):
         key = Trifold2Key(bytes(range(32)), bytes(reversed(range(32))), height=2)
@@ -226,7 +242,7 @@ class QuorumAllocatorTests(unittest.TestCase):
         digest = b"D" * 48
         leaf, signature, receipt = signer.sign_with_request_id(digest, b"I" * 32)
         self.assertEqual(leaf, 0)
-        self.assertTrue(verify_quorum_receipt(receipt, receipt.request, keys))
+        self.assertTrue(verify_quorum_receipt(receipt, receipt.request, keys, b"C" * 32))
         self.assertTrue(verify_trifold2(key.root, digest, signature))
 
 
