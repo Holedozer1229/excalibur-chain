@@ -100,3 +100,12 @@ The acceptance property is stronger than “all tests passed”: for every test 
 ## 6. Release gate
 
 Do not integrate this proposal into wallet signing until a concrete authority has been selected, implemented, independently reviewed, and tested against the complete threat model. The current SQLite signer remains experimental and must not handle funds. No consensus activation, wallet default change, balance migration, merge, or production signing is authorized by this design document.
+
+
+## 7. Experimental client code (not an allocator)
+
+The branch now includes `qlock_v2/authority.py`. It defines a canonical request binding the protocol, network genesis, Trifold root, capacity, signer ID, 32-byte idempotency request ID, and 48-byte message digest. It verifies an Ed25519-signed receipt against a pinned authority ID/public key before allowing Trifold2 signing. Authority outage, mismatched request context, or invalid signature fails closed; there is no SQLite fallback.
+
+The caller is responsible for persisting the request ID before sending the request. An ambiguous timeout must be retried with the exact same request ID and digest. The allocator must return the identical receipt for an exact retry and reject reuse of a request ID with any changed field.
+
+**Important limitation:** the current receipt includes an opaque checkpoint hash, but this client does not verify witness signatures, quorum certificates, checkpoint consistency proofs, or gossip. A valid Ed25519 signature proves only that the pinned authority signed the receipt. It does not prove the allocator is append-only or rollback resistant. The accompanying in-memory authority is test-only. No network service, persistent allocator, witness implementation, or wallet integration has been built.
