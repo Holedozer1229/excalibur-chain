@@ -12,10 +12,10 @@
 - Fixed-width KNOT2 descriptor parsing/serialization (89 bytes), parameter validation, and 48-byte output commitment.
 - Trifold2 Lamport OTS public/secret derivation, 384-bit message signing, ternary Merkle tree construction, signature encoding, and verification.
 - Corrected Trifold2 HKDF-Extract to use the exact 32-byte genesis hash as the salt, matching the written protocol; added a direct-HMAC regression test.
-- Added experimental SQLite-backed durable reservation: cross-process `BEGIN IMMEDIATE` serialization, `synchronous=FULL`, monotonic next-index state, burn-before-sign commit, root/network/capacity binding, private file permissions, deterministic connection closure, and fail-closed errors.
+- Added experimental SQLite-backed durable reservation: cross-process `BEGIN IMMEDIATE` serialization, `synchronous=FULL`, monotonic next-index state, burn-before-sign commit, root/network/capacity binding, private file permissions, deterministic connection closure, POSIX-only storage guard, and fail-closed errors.
 - Added a contiguous-ledger integrity check: if burned rows do not exactly cover `[0, next_index)`, signing refuses to continue.
 - Added tests for thread/process contention, restart recovery, abrupt process exit after reservation, failed signing, pool exhaustion, state identity mismatch, file permissions, and a corrupted/missing burn-record fail-closed case.
-- A separate local Python 3.13 harness mirroring the reservation implementation passed 9 lifecycle checks. This is not a substitute for running the checked-in repository suite; GitHub Actions jobs currently fail before reporting any steps or logs, so CI remains unverified.
+- A separate local Python 3.13 harness mirroring the reservation implementation passed 9 lifecycle checks (restart, crash-after-commit, thread/process uniqueness, failed signing, exhaustion, ledger corruption, root binding, and permissions). This is not a substitute for running the checked-in repository suite; GitHub Actions jobs currently fail before reporting any steps or logs, so CI remains unverified.
 - Initial unit tests for serialization, descriptor round trips, domain separation, Trifold2 valid signatures, mutation rejection, and the exact HKDF salt.
 - Added a branch-scoped GitHub Actions test workflow. The first workflow run ended in failure before any job steps were reported; no test pass is claimed.
 
