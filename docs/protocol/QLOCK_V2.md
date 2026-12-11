@@ -77,12 +77,16 @@ The implementation must specify and test canonical CompactSize rules, bounds, in
 ### 4.1 Key and one-time signature
 
 - Master seed: exactly 32 bytes from a CSPRNG.
-- Derive per-leaf key material using HKDF-SHA-384 with the network genesis hash and root-generation context in `info`.
-- Lamport message width: 384 bits, taken from the 48-byte V2 message digest.
-- For each bit position `i` in `0..383`, derive two independent 48-byte secrets `S[i,0]` and `S[i,1]`.
-- Public elements are SHA-384 hashes of those secrets with the OTS-public domain tag.
-- A signature reveals exactly one secret for each message bit.
-- Verification checks every revealed secret against its corresponding public element and verifies the authenticated leaf path.
+- Compute `PRK = HKDF-Extract(salt=network_genesis_hash[32], IKM=master_seed[32])`.
+- For leaf index `j`, derive `leaf_seed = HKDF-Expand(PRK, "EXCAL/QLOCK/V2/OTS-SECRET\\0" || network_genesis_hash || uint32_be(j), 48)`.
+- For bit position `i` in `0..383` and side `b` in `{0,1}`, derive `S[i,b] = HMAC-SHA384(leaf_seed, "EXCAL/QLOCK/V2/OTS-SECRET\\0" || uint16_be(i) || byte(b))`.
+- Public element: `P[i,b] = SHA384("EXCAL/QLOCK/V2/OTS-PUBLIC\\0" || S[i,b])`.
+- Lamport message width: 384 bits, taken from the 48-byte V2 message digest in most-significant-bit-first order.
+- A signature reveals exactly one 48-byte secret for each message bit. Verification checks every revealed secret against its corresponding public element and verifies the authenticated leaf path.
+
+### 4.2.1 Trifold2 signature wire format
+
+A signature is exactly: `height[1] || leaf_index[4, big-endian] || 384 revealed secrets[18432] || ternary authentication path[576]`. The path is leaf-to-root; at each level it contains the two non-selected child hashes in ascending child-slot order. Total size at height 6: **19,013 bytes** (1 + 4 + 18,432 + 6 × 2 × 48). The verifier derives the selected child slot from the corresponding base-3 digit of `leaf_index`. Reject any other length, height, index, or non-canonical path ordering.
 
 No leaf may sign more than one message. The wallet must atomically reserve and durably fsync the leaf index **before** constructing or returning any signature. A crash may burn a leaf; it must never make a leaf available again.
 
