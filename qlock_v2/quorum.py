@@ -135,7 +135,7 @@ def verify_quorum_receipt(
             Ed25519PublicKey.from_public_bytes(raw).verify(item.signature, signed)
             valid += 1
         return valid >= QUORUM_SIZE
-    except (ValueError, InvalidSignature, TypeError):
+    except (ValueError, InvalidSignature, TypeError, OverflowError):
         return False
 
 
@@ -223,9 +223,15 @@ class WitnessStore:
         if len(request_bytes) < req_prefix + 1 or request_bytes[:req_prefix] != REQUEST_DOMAIN:
             raise QuorumError("invalid canonical reservation request")
         signer_length = request_bytes[req_prefix]
+        if not 1 <= signer_length <= 128:
+            raise QuorumError("invalid signer identifier length")
         cursor = req_prefix + 1 + signer_length
         if len(request_bytes) != cursor + 32 + 48 + 4 + 32 + 48:
             raise QuorumError("invalid reservation request length")
+        try:
+            request_bytes[req_prefix + 1:cursor].decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise QuorumError("signer identifier is not valid UTF-8") from exc
         req_genesis = request_bytes[cursor:cursor + 32]
         req_root = request_bytes[cursor + 32:cursor + 80]
         req_capacity = int.from_bytes(request_bytes[cursor + 80:cursor + 84], "big")
