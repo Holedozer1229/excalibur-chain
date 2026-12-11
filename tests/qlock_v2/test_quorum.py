@@ -1,7 +1,7 @@
 import shutil
 import tempfile
 import unittest
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 
@@ -18,6 +18,33 @@ from qlock_v2.quorum import (
 )
 from qlock_v2.trifold import Trifold2Key, verify_trifold2
 
+
+
+def _reserve_in_separate_process(args):
+    root, db_path, n, genesis, trifold_root, capacity, allocator_id, seeds = args
+    root = Path(root)
+    witnesses = [
+        WitnessStore(
+            root / f"witness-{i}.sqlite",
+            Ed25519PrivateKey.from_private_bytes(seeds[i]),
+            genesis, trifold_root, capacity, allocator_id,
+        )
+        for i in range(4)
+    ]
+    allocator = QuorumAllocator(
+        db_path, genesis, trifold_root, capacity, allocator_id, witnesses
+    )
+    request = ReservationRequest(
+        protocol="QLOCK2-TRIFOLD2",
+        genesis_hash=genesis,
+        trifold_root=trifold_root,
+        capacity=capacity,
+        signer_id="multiprocess-test",
+        request_id=n.to_bytes(32, "big"),
+        message_digest=n.to_bytes(4, "big") * 12,
+    )
+    receipt = allocator.reserve(request)
+    return receipt.leaf_index, receipt.sequence
 
 class QuorumAllocatorTests(unittest.TestCase):
     def setUp(self):
@@ -122,6 +149,21 @@ class QuorumAllocatorTests(unittest.TestCase):
         self.assertEqual(sorted(r.leaf_index for r in receipts), list(range(16)))
         self.assertEqual(sorted(r.sequence for r in receipts), list(range(1, 17)))
         self.assertTrue(all(verify_quorum_receipt(r, r.request, self.public_keys) for r in receipts))
+
+
+    def test_concurrent_reservations_across_processes_are_unique(self):
+        seeds = [bytes([i + 1]) * 32 for i in range(4)]
+        jobs = [
+            (str(self.root), str(self.db_path), 200 + i, self.genesis,
+             self.trifold_root, self.capacity, self.allocator_id, seeds)
+            for i in range(12)
+        ]
+        with ProcessPoolExecutor(max_workers=6) as pool:
+            allocations = list(pool.map(_reserve_in_separate_process, jobs))
+        indices = sorted(item[0] for item in allocations)
+        sequences = sorted(item[1] for item in allocations)
+        self.assertEqual(indices, list(range(12)))
+        self.assertEqual(sequences, list(range(1, 13)))
 
     def test_one_unavailable_witness_still_allows_quorum(self):
         witness = self.witnesses[0]
