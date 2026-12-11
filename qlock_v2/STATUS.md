@@ -11,7 +11,9 @@
 - Fixed-width QHTLC2 descriptor parsing/serialization (182 bytes), network binding, distinct claim/recovery roots, and 48-byte output commitment.
 - Fixed-width KNOT2 descriptor parsing/serialization (89 bytes), parameter validation, and 48-byte output commitment.
 - Trifold2 Lamport OTS public/secret derivation, 384-bit message signing, ternary Merkle tree construction, signature encoding, and verification.
-- Initial unit tests for serialization, descriptor round trips, domain separation, Trifold2 valid signatures, and mutation rejection.
+- Corrected Trifold2 HKDF-Extract to use the exact 32-byte genesis hash as the salt, matching the written protocol; added a direct-HMAC regression test.
+- Initial unit tests for serialization, descriptor round trips, domain separation, Trifold2 valid signatures, mutation rejection, and the exact HKDF salt.
+- Added a branch-scoped GitHub Actions test workflow. The first workflow run ended in failure before any job steps were reported; no test pass is claimed.
 
 ## Explicitly not implemented / not approved
 
