@@ -17,7 +17,7 @@
 - Added tests for thread/process contention, restart recovery, abrupt process exit after reservation, failed signing, pool exhaustion, state identity mismatch, file permissions, and a corrupted/missing burn-record fail-closed case.
 - A separate local Python 3.13 harness mirroring the reservation implementation passed 9 lifecycle checks (restart, crash-after-commit, thread/process uniqueness, failed signing, exhaustion, ledger corruption, root binding, and permissions). This is not a substitute for running the checked-in repository suite; GitHub Actions jobs currently fail before reporting any steps or logs, so CI remains unverified.
 - Initial unit tests for serialization, descriptor round trips, domain separation, Trifold2 valid signatures, mutation rejection, and the exact HKDF salt.
-- Added a branch-scoped GitHub Actions test workflow. The first workflow run ended in failure before any job steps were reported; no test pass is claimed.
+- Added a branch-scoped GitHub Actions test workflow. The latest observed GitHub Actions run failed before reporting job steps or logs; CI remains unverified and no CI pass is claimed.
 
 ## Explicitly not implemented / not approved
 
@@ -27,7 +27,7 @@
 - QHTLC2 witness parser, claim/recovery consensus validation, timeout/reorg state transitions, and chainstate integration.
 - Full canonical transaction parser integration with EXCAL transaction and UTXO structures.
 - Independently generated, checked-in known-answer vectors.
-- Second independent implementation, differential/fuzz/property tests, formal cryptographic review, and production wallet integration.
+- Second independent implementation, differential/fuzz/property tests, and formal cryptographic review.
 
 ## Deployment boundary
 
