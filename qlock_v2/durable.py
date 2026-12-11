@@ -10,10 +10,8 @@ from __future__ import annotations
 import os
 from contextlib import closing
 import sqlite3
-import stat
 import time
 from pathlib import Path
-from typing import Optional
 
 from .trifold import Trifold2Key
 
@@ -74,6 +72,7 @@ class DurableTrifold2Signer:
                 os.close(fd)
 
     def _connect(self) -> sqlite3.Connection:
+        db = None
         try:
             db = sqlite3.connect(
                 str(self.path), timeout=self.busy_timeout_ms / 1000,
@@ -85,6 +84,8 @@ class DurableTrifold2Signer:
             db.execute("PRAGMA foreign_keys=ON")
             return db
         except (sqlite3.Error, OSError) as exc:
+            if db is not None:
+                db.close()
             raise ReservationError("cannot open durable signer state") from exc
 
     @staticmethod
@@ -146,7 +147,7 @@ class DurableTrifold2Signer:
     def reserve_next(self) -> int:
         """Durably burn and return the next unused leaf index."""
         try:
-            with self._connect() as db:
+            with closing(self._connect()) as db:
                 db.execute("BEGIN IMMEDIATE")
                 row = db.execute(
                     "SELECT next_index, capacity FROM signer_meta WHERE singleton=1"
