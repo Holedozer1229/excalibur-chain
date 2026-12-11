@@ -18,8 +18,8 @@ def tagged_hash(label: bytes, *parts: bytes) -> bytes:
     return hashlib.sha384(TAG + label + b"\x00" + b"".join(parts)).digest()
 
 def hkdf_extract(salt: bytes, ikm: bytes) -> bytes:
-    if len(salt) != HASH_SIZE or not ikm:
-        raise ValueError("HKDF-SHA384 requires 48-byte salt and non-empty IKM")
+    if not salt or not ikm:
+        raise ValueError("HKDF-SHA384 requires non-empty salt and IKM")
     return hmac.new(salt, ikm, hashlib.sha384).digest()
 
 def hkdf_expand(prk: bytes, info: bytes, length: int) -> bytes:
