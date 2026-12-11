@@ -12,12 +12,15 @@
 - Fixed-width KNOT2 descriptor parsing/serialization (89 bytes), parameter validation, and 48-byte output commitment.
 - Trifold2 Lamport OTS public/secret derivation, 384-bit message signing, ternary Merkle tree construction, signature encoding, and verification.
 - Corrected Trifold2 HKDF-Extract to use the exact 32-byte genesis hash as the salt, matching the written protocol; added a direct-HMAC regression test.
+- Added experimental SQLite-backed durable reservation: cross-process `BEGIN IMMEDIATE` serialization, `synchronous=FULL`, monotonic next-index state, burn-before-sign commit, root/network/capacity binding, private file permissions, and fail-closed errors.
+- Added tests for thread/process contention, restart recovery, abrupt process exit after reservation, failed signing, pool exhaustion, state identity mismatch, and file permissions.
 - Initial unit tests for serialization, descriptor round trips, domain separation, Trifold2 valid signatures, mutation rejection, and the exact HKDF salt.
 - Added a branch-scoped GitHub Actions test workflow. The first workflow run ended in failure before any job steps were reported; no test pass is claimed.
 
 ## Explicitly not implemented / not approved
 
-- Durable, crash-safe, process-locked Trifold2 leaf reservation and signer-state migration.
+- Production-grade anti-rollback protection for signer state (a restored/rolled-back database can still cause reuse); external monotonic storage or hardware-backed counter design remains required before funds use.
+- Integration into the wallet's actual signing path, backup/restore policy, state-file migration, and operational recovery procedures.
 - V2 KNOT point-generation mapping from the full 256-bit `t_star` range. The commitment helper accepts canonical point bytes; it does not pretend the existing V1 128-bit point function is a V2 implementation.
 - QHTLC2 witness parser, claim/recovery consensus validation, timeout/reorg state transitions, and chainstate integration.
 - Full canonical transaction parser integration with EXCAL transaction and UTXO structures.
@@ -26,4 +29,4 @@
 
 ## Deployment boundary
 
-Nothing in this branch is enabled by the default branch or existing nodes. Do not use this code to sign or lock production funds. Do not migrate balances, change wallet defaults, activate new opcodes/lock types, or merge into the default branch until all missing items are completed and independently reviewed.
+Nothing in this branch is enabled by the default branch or existing nodes. Do not use this code to sign or lock production funds. The durable signer is experimental; database rollback, deletion, cloning, filesystem semantics, and hostile local modification remain outside its protection. Do not migrate balances, change wallet defaults, activate new opcodes/lock types, or merge into the default branch until all missing items are completed and independently reviewed.
