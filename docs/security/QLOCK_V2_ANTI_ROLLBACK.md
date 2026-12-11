@@ -1,6 +1,6 @@
 # Q-LOCK V2 signer anti-rollback design
 
-**Status:** design proposal only; not implemented, tested, or approved for funds.  
+**Status:** experimental reference implementation exists on `qlock-v2-spec`; tests are authored but not yet executed. Not deployed, independently audited, or approved for funds.  
 **Scope:** wallet-side Trifold2 one-time-leaf allocation. This document does not change consensus, transaction formats, signatures, or existing EXCAL balances.
 
 ## 1. Security invariant
@@ -109,3 +109,35 @@ The branch now includes `qlock_v2/authority.py`. It defines a canonical request 
 The caller is responsible for persisting the request ID before sending the request. An ambiguous timeout must be retried with the exact same request ID and digest. The allocator must return the identical receipt for an exact retry and reject reuse of a request ID with any changed field.
 
 **Important limitation:** the current receipt includes an opaque checkpoint hash, but this client does not verify witness signatures, quorum certificates, checkpoint consistency proofs, or gossip. A valid Ed25519 signature proves only that the pinned authority signed the receipt. It does not prove the allocator is append-only or rollback resistant. The accompanying in-memory authority is test-only. No network service, persistent allocator, witness implementation, or wallet integration has been built.
+
+
+## 8. Experimental 3-of-4 reference implementation
+
+The branch contains `qlock_v2/quorum.py` and `tests/qlock_v2/test_quorum.py`.
+
+The reference model pins an allocator scope consisting of network genesis, Trifold2 root, tree capacity, and allocator ID. Each of four witness stores has its own Ed25519 key and SQLite database. A checkpoint binds the allocator ID, monotonically increasing sequence, previous checkpoint hash, reservation record hash, full canonical reservation request, and leaf index. A witness commits its accepted checkpoint and signature to its own database before returning the signature. Exact retries return the same signature; a conflicting checkpoint at an already accepted sequence is refused.
+
+The allocator serializes local processes with a POSIX file lock, durably records a reservation proposal before asking witnesses, and requires at least three distinct valid witness signatures before returning a usable receipt. If the response is lost, the caller retries the identical request ID and request fields. If fewer than three witnesses sign, the proposal remains pending and blocks different reservations; the exact request must be retried. This intentionally sacrifices availability rather than allowing a competing history to advance.
+
+### Quorum safety assumptions
+
+For two 3-of-4 quorums, the intersection contains at least two witnesses. If no more than one witness is Byzantine, at least one witness in the intersection is honest. Because an honest witness durably refuses to sign two different checkpoint hashes at the same sequence, two conflicting checkpoint histories cannot both obtain a quorum under those assumptions.
+
+This is a conditional safety argument, not a trustless guarantee. It depends on:
+- no more than one Byzantine witness;
+- independent administration, credentials, private-key custody, backup and failure domains;
+- honest witness databases not being restored, cloned, or rolled back;
+- correct Ed25519 and SHA-384 implementations;
+- durable SQLite/filesystem semantics on each witness host.
+
+### Known limitations and required next gates
+
+- No deployed network service or independent operators exist; current tests use local witness processes and SQLite files.
+- Witnesses do not have a catch-up protocol for a checkpoint they missed. The remaining three can continue, but a recovered witness may remain permanently behind.
+- The POSIX `flock` only serializes allocator processes sharing the same lock file. Split-brain allocator clones on separate hosts rely on the independent witness quorum.
+- Witness database rollback, cloning, host compromise, key theft, collusion, and correlated administration are not solved by this prototype.
+- No network authentication/transport, witness enrollment or key rotation, operator recovery, quorum membership change, public checkpoint gossip, or independent consistency monitor is implemented.
+- The new test file covers allocator rollback, cloned-allocator split brain, lost-response retry, concurrent requests, one-witness outage, partial-quorum recovery, idempotency misuse, receipt tampering, and Trifold2 client integration. The checked-in tests have not yet been run; CI has not reported a run for the latest test commit.
+- A second independent verifier, cross-host fault-injection environment, security review, and operational audit remain mandatory.
+
+This implementation narrows the missing layer but does not establish production-grade anti-rollback or make the signer suitable for funds. Keep the allocator and `QuorumTrifold2Signer` experimental and disconnected from production wallets until every release gate is independently satisfied.
