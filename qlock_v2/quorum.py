@@ -7,12 +7,13 @@ witness signatures. This is a reference model, not a deployed distributed servic
 """
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import os
 import sqlite3
 import stat
-from contextlib import closing
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping, Sequence
@@ -259,6 +260,7 @@ class QuorumAllocator:
         if len(set(ids)) != WITNESS_COUNT:
             raise ValueError("witness identities must be distinct")
         self.path = Path(state_path).expanduser().absolute()
+        self.lock_path = self.path.with_name(self.path.name + ".lock")
         self.genesis_hash, self.trifold_root = bytes(genesis_hash), bytes(trifold_root)
         self.capacity, self.allocator_id = capacity, bytes(allocator_id)
         self.scope = _scope_bytes(self.genesis_hash, self.trifold_root, capacity, self.allocator_id)
@@ -351,7 +353,26 @@ class QuorumAllocator:
             raise QuorumError("fewer than three valid witness signatures; signing must stop")
         return receipt
 
+    @contextmanager
+    def _exclusive_allocator_lock(self):
+        """Serialize the whole proposal/certification cycle across local processes."""
+        fd = os.open(self.lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            os.fchmod(fd, 0o600)
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            os.close(fd)
+
     def reserve(self, request: ReservationRequest) -> QuorumReservationReceipt:
+        # A local flock closes the race between checking pending proposals and
+        # committing the next one. Independent allocator clones have distinct
+        # lock files and are arbitrated by the four witnesses instead.
+        with self._exclusive_allocator_lock():
+            return self._reserve_locked(request)
+
+    def _reserve_locked(self, request: ReservationRequest) -> QuorumReservationReceipt:
         request.validate()
         if (request.genesis_hash, request.trifold_root, request.capacity) != (
             self.genesis_hash, self.trifold_root, self.capacity
