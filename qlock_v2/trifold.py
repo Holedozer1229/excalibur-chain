@@ -48,7 +48,7 @@ class Trifold2Key:
             raise ValueError("tree height out of range")
         self.seed, self.genesis_hash, self.height = seed, genesis_hash, height
         self.capacity = 3 ** height
-        prk = hkdf_extract(genesis_hash + b"\x00" * 16, seed)
+        prk = hkdf_extract(genesis_hash, seed)
         self._prk = prk
         level = [self._make_leaf(i)[0] for i in range(self.capacity)]
         self._levels = [level]
