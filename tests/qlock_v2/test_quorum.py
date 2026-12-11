@@ -1,0 +1,178 @@
+import shutil
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from pathlib import Path
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from qlock_v2.authority import ReservationRequest
+from qlock_v2.quorum import (
+    QUORUM_SIZE,
+    QuorumAllocator,
+    QuorumError,
+    QuorumTrifold2Signer,
+    WitnessStore,
+    verify_quorum_receipt,
+)
+from qlock_v2.trifold import Trifold2Key, verify_trifold2
+
+
+class QuorumAllocatorTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.genesis = b"G" * 32
+        self.trifold_root = b"R" * 48
+        self.capacity = 100
+        self.allocator_id = b"A" * 32
+        self.witnesses = [
+            WitnessStore(
+                self.root / f"witness-{i}.sqlite",
+                Ed25519PrivateKey.from_private_bytes(bytes([i + 1]) * 32),
+                self.genesis, self.trifold_root, self.capacity, self.allocator_id,
+            )
+            for i in range(4)
+        ]
+        self.public_keys = {w.witness_id: w.public_key for w in self.witnesses}
+        self.db_path = self.root / "allocator.sqlite"
+        self.allocator = QuorumAllocator(
+            self.db_path, self.genesis, self.trifold_root, self.capacity,
+            self.allocator_id, self.witnesses,
+        )
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def request(self, n):
+        return ReservationRequest(
+            protocol="QLOCK2-TRIFOLD2",
+            genesis_hash=self.genesis,
+            trifold_root=self.trifold_root,
+            capacity=self.capacity,
+            signer_id="test-signer",
+            request_id=n.to_bytes(32, "big"),
+            message_digest=n.to_bytes(4, "big") * 12,
+        )
+
+    def test_three_of_four_receipt_verifies(self):
+        receipt = self.allocator.reserve(self.request(1))
+        self.assertGreaterEqual(len(receipt.signatures), QUORUM_SIZE)
+        self.assertTrue(verify_quorum_receipt(receipt, self.request(1), self.public_keys))
+        self.assertEqual(receipt.leaf_index, 0)
+        self.assertEqual(receipt.sequence, 1)
+
+    def test_lost_response_exact_retry_returns_same_receipt(self):
+        request = self.request(2)
+        discarded = self.allocator.reserve(request)
+        recovered = self.allocator.reserve(request)
+        self.assertEqual(discarded, recovered)
+        self.assertEqual(recovered.leaf_index, 0)
+        self.assertTrue(verify_quorum_receipt(recovered, request, self.public_keys))
+
+    def test_idempotency_key_cannot_bind_two_digests(self):
+        request = self.request(3)
+        self.allocator.reserve(request)
+        changed = replace(request, message_digest=b"Z" * 48)
+        with self.assertRaises(QuorumError):
+            self.allocator.reserve(changed)
+
+    def test_allocator_database_rollback_is_detected(self):
+        stale = self.root / "allocator-stale.sqlite"
+        shutil.copy2(self.db_path, stale)
+        self.allocator.reserve(self.request(4))
+        rolled_back = QuorumAllocator(
+            stale, self.genesis, self.trifold_root, self.capacity,
+            self.allocator_id, self.witnesses,
+        )
+        with self.assertRaises(QuorumError):
+            rolled_back.reserve(self.request(5))
+
+    def test_split_brain_allocators_cannot_certify_conflicting_successors(self):
+        clone = self.root / "allocator-clone.sqlite"
+        shutil.copy2(self.db_path, clone)
+        other = QuorumAllocator(
+            clone, self.genesis, self.trifold_root, self.capacity,
+            self.allocator_id, self.witnesses,
+        )
+        first = self.allocator.reserve(self.request(6))
+        self.assertTrue(verify_quorum_receipt(first, self.request(6), self.public_keys))
+        with self.assertRaises(QuorumError):
+            other.reserve(self.request(7))
+
+    def test_concurrent_reservations_are_unique_and_contiguous(self):
+        requests = [self.request(100 + i) for i in range(16)]
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            receipts = list(pool.map(self.allocator.reserve, requests))
+        self.assertEqual(sorted(r.leaf_index for r in receipts), list(range(16)))
+        self.assertEqual(sorted(r.sequence for r in receipts), list(range(1, 17)))
+        self.assertTrue(all(verify_quorum_receipt(r, r.request, self.public_keys) for r in receipts))
+
+    def test_one_unavailable_witness_still_allows_quorum(self):
+        witness = self.witnesses[0]
+        original = witness.sign_checkpoint
+        witness.sign_checkpoint = lambda *args, **kwargs: (_ for _ in ()).throw(
+            QuorumError("simulated witness outage")
+        )
+        try:
+            receipt = self.allocator.reserve(self.request(8))
+        finally:
+            witness.sign_checkpoint = original
+        self.assertEqual(len(receipt.signatures), 3)
+        self.assertTrue(verify_quorum_receipt(receipt, self.request(8), self.public_keys))
+
+    def test_partial_quorum_recovers_only_on_exact_retry(self):
+        originals = [w.sign_checkpoint for w in self.witnesses]
+        for witness in self.witnesses[:2]:
+            witness.sign_checkpoint = lambda *args, **kwargs: (_ for _ in ()).throw(
+                QuorumError("simulated witness outage")
+            )
+        request = self.request(9)
+        try:
+            with self.assertRaises(QuorumError):
+                self.allocator.reserve(request)
+        finally:
+            for witness, original in zip(self.witnesses, originals):
+                witness.sign_checkpoint = original
+        receipt = self.allocator.reserve(request)
+        self.assertTrue(verify_quorum_receipt(receipt, request, self.public_keys))
+        self.assertEqual(receipt.leaf_index, 0)
+
+    def test_two_signatures_are_not_a_quorum(self):
+        receipt = self.allocator.reserve(self.request(10))
+        insufficient = replace(receipt, signatures=receipt.signatures[:2])
+        self.assertFalse(verify_quorum_receipt(insufficient, receipt.request, self.public_keys))
+
+    def test_tampered_signature_is_rejected(self):
+        receipt = self.allocator.reserve(self.request(11))
+        first = receipt.signatures[0]
+        altered_first = replace(first, signature=b"\x00" * 64)
+        altered = replace(receipt, signatures=(altered_first,) + receipt.signatures[1:])
+        self.assertFalse(verify_quorum_receipt(altered, receipt.request, self.public_keys))
+
+    def test_trifold_signer_uses_verified_quorum_before_signing(self):
+        key = Trifold2Key(bytes(range(32)), bytes(reversed(range(32))), height=2)
+        witnesses = [
+            WitnessStore(
+                self.root / f"client-witness-{i}.sqlite",
+                Ed25519PrivateKey.from_private_bytes(bytes([i + 11]) * 32),
+                key.genesis_hash, key.root, key.capacity, b"C" * 32,
+            )
+            for i in range(4)
+        ]
+        keys = {w.witness_id: w.public_key for w in witnesses}
+        allocator = QuorumAllocator(
+            self.root / "client-allocator.sqlite", key.genesis_hash, key.root,
+            key.capacity, b"C" * 32, witnesses,
+        )
+        signer = QuorumTrifold2Signer(key, "client-signer", allocator, keys)
+        digest = b"D" * 48
+        leaf, signature, receipt = signer.sign_with_request_id(digest, b"I" * 32)
+        self.assertEqual(leaf, 0)
+        self.assertTrue(verify_quorum_receipt(receipt, receipt.request, keys))
+        self.assertTrue(verify_trifold2(key.root, digest, signature))
+
+
+if __name__ == "__main__":
+    unittest.main()
