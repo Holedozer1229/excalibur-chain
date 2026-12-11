@@ -8,6 +8,7 @@ back, copied from an older backup, or maliciously modified.
 from __future__ import annotations
 
 import os
+import stat
 from contextlib import closing
 import sqlite3
 import time
@@ -32,6 +33,10 @@ class DurableTrifold2Signer:
                  *, busy_timeout_ms: int = 30_000):
         if busy_timeout_ms < 1:
             raise ValueError("busy_timeout_ms must be positive")
+        if os.name != "posix":
+            raise ReservationError(
+                "this reference signer requires POSIX permission and directory-fsync semantics"
+            )
         self.key = key
         self.path = Path(state_path).expanduser().absolute()
         self.busy_timeout_ms = busy_timeout_ms
@@ -44,8 +49,15 @@ class DurableTrifold2Signer:
             raise ReservationError("signer-state parent directory must already exist")
         if self.path.is_symlink():
             raise ReservationError("refusing symlink signer-state database")
-        if self.path.exists() and not self.path.is_file():
-            raise ReservationError("signer-state path is not a regular file")
+        if self.path.exists():
+            try:
+                existing = self.path.lstat()
+            except OSError as exc:
+                raise ReservationError("cannot inspect signer-state file") from exc
+            if not stat.S_ISREG(existing.st_mode):
+                raise ReservationError("signer-state path is not a regular file")
+            if existing.st_uid != os.getuid() or existing.st_nlink != 1:
+                raise ReservationError("signer-state file must be user-owned with one hard link")
         existed = self.path.exists()
         if not existed:
             try:
