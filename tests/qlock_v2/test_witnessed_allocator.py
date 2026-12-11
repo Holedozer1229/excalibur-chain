@@ -7,10 +7,12 @@ from pathlib import Path
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from qlock_v2.trifold import Trifold2Key, verify_trifold2
 from qlock_v2.witnessed_allocator import (
     AllocatorError,
     DurableWitnessedAllocator,
     SQLiteWitness,
+    WitnessedAuthorityTrifold2Signer,
 )
 
 
@@ -102,6 +104,16 @@ class WitnessedAllocatorTests(unittest.TestCase):
         altered = json.loads(json.dumps(receipt))
         altered["signatures"] = altered["signatures"][:2]
         self.assertFalse(self.allocator.verify_receipt(altered))
+
+    def test_trifold_signer_requires_and_accepts_quorum_receipt(self):
+        key = Trifold2Key(bytes(range(32)), bytes(reversed(range(32))), height=2)
+        allocator = DurableWitnessedAllocator(self.root / "client.sqlite", self.witnesses)
+        signer = WitnessedAuthorityTrifold2Signer(key, "client-signer", allocator)
+        digest = b"D" * 48
+        leaf, signature, receipt = signer.sign_with_request_id(digest, b"I" * 32)
+        self.assertEqual(leaf, 0)
+        self.assertTrue(allocator.verify_receipt(receipt))
+        self.assertTrue(verify_trifold2(key.root, digest, signature))
 
 
 if __name__ == "__main__":
