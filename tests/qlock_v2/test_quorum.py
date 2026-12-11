@@ -65,10 +65,24 @@ class QuorumAllocatorTests(unittest.TestCase):
 
     def test_lost_response_exact_retry_returns_same_receipt(self):
         request = self.request(2)
-        discarded = self.allocator.reserve(request)
-        recovered = self.allocator.reserve(request)
-        self.assertEqual(discarded, recovered)
+
+        class DropFirstResponse:
+            def __init__(inner_self):
+                inner_self.dropped = False
+
+            def reserve(inner_self, exact_request):
+                receipt = self.allocator.reserve(exact_request)
+                if not inner_self.dropped:
+                    inner_self.dropped = True
+                    raise TimeoutError("simulated response lost after allocator commit")
+                return receipt
+
+        transport = DropFirstResponse()
+        with self.assertRaises(TimeoutError):
+            transport.reserve(request)
+        recovered = transport.reserve(request)
         self.assertEqual(recovered.leaf_index, 0)
+        self.assertEqual(recovered.sequence, 1)
         self.assertTrue(verify_quorum_receipt(recovered, request, self.public_keys))
 
     def test_idempotency_key_cannot_bind_two_digests(self):
