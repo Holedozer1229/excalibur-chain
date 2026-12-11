@@ -16,7 +16,7 @@ def _reserve_in_process(path, seed, genesis):
 
 
 def _reserve_then_crash(path, seed, genesis):
-    key = Trifold2Key(seed, genesis, height=1)
+    key = Trifold2Key(seed, genesis, height=3)
     signer = DurableTrifold2Signer(key, path)
     signer.reserve_next()
     os._exit(0)
