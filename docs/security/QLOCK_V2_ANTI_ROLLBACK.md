@@ -1,0 +1,102 @@
+# Q-LOCK V2 signer anti-rollback design
+
+**Status:** design proposal only; not implemented, tested, or approved for funds.  
+**Scope:** wallet-side Trifold2 one-time-leaf allocation. This document does not change consensus, transaction formats, signatures, or existing EXCAL balances.
+
+## 1. Security invariant
+
+For each tuple
+
+`(network_genesis, trifold_root, tree_capacity)`
+
+a leaf index may be allocated at most once across every process, host, restored backup, and signer clone that can access the corresponding signing key.
+
+A reservation must become irreversible in the anti-rollback authority before the signer derives or emits a Lamport signature for that leaf. If the authority is unavailable or its state cannot be authenticated, signing stops. Skipping a leaf is acceptable; reusing one is not.
+
+The SQLite ledger in `qlock_v2/durable.py` is a local crash-consistency mechanism only. It is not an anti-rollback authority. Restoring an old database, cloning it, replacing it, or rolling back a VM snapshot can restore an old `next_index`; the current code cannot detect every such event.
+
+## 2. Candidate A — hardware monotonic counter
+
+A supported single-host deployment could bind one hardware-backed monotonic NV counter to each signer identity (network genesis, Trifold root, capacity).
+
+Reservation sequence:
+
+1. Validate the signer identity and the hardware counter's provisioned identity.
+2. Atomically increment the hardware counter.
+3. Derive the leaf index from the returned counter value using a documented, fixed zero/one-based convention.
+4. Persist a local receipt/cache containing the counter identity, returned value, signer identity, and allocation metadata.
+5. Only after the increment succeeds, derive and emit the one-time signature.
+6. If any later step fails, leave that index permanently consumed.
+
+A crash after step 2 wastes an index but does not reuse it. A restored SQLite database cannot roll back the hardware counter; on restart, the signer must reconcile the local ledger against the hardware value and fail closed on any ambiguity.
+
+Required engineering before adoption:
+
+- Select and test an actual TPM/platform API and supported hardware; do not assume all TPMs expose a suitable counter.
+- Specify provisioning, authorization, counter capacity/endurance, firmware/clear behavior, device replacement, and disaster recovery.
+- Prove that the counter increment is atomic and non-decrementable under the stated attacker model.
+- Bind the counter to the exact signer identity and prevent accidental reuse across roots or networks.
+- Define exclusive ownership: a counter must not be reset, re-provisioned, or shared by an untrusted process.
+- Treat loss, reset, replacement, or unreadable counter state as permanent signer retirement; never reconstruct a counter from the SQLite file or a backup.
+- Test power loss at every boundary, including after hardware increment and before receipt persistence.
+
+Limitations: a single hardware counter naturally protects one device, not multiple independent signing hosts. TPM counter support and endurance vary. This is not a portable implementation until a specific platform is selected and audited.
+
+## 3. Candidate B — independent append-only reservation authority
+
+For multi-host signing, use a separately administered reservation service as the sole allocator. The service must not share the signer host's backup, filesystem, cloud account, or snapshot rollback domain.
+
+A request includes:
+
+- protocol/domain identifier;
+- network genesis hash;
+- Trifold Merkle root;
+- tree capacity;
+- stable signer/key identifier;
+- unique request ID (for idempotent retries).
+
+The authority performs one atomic, durable append/sequence allocation and returns a verifiable receipt binding all request fields to the allocated leaf index and authority sequence. The signer verifies the receipt and its authority identity before signing. Retrying the same request ID returns the same receipt; a different request ID consumes a new index. A lost response may waste an index but must never cause reuse.
+
+Minimum authority requirements:
+
+- append-only, authenticated allocation records;
+- atomic serialization across all clients and regions;
+- durable commit before receipt issuance;
+- independently witnessed or quorum-backed checkpoints so a restored authority database cannot silently roll back;
+- authenticated, replay-resistant client requests and signed receipts;
+- key/root/network/capacity binding and capacity exhaustion handling;
+- independent operator and credential separation from the wallet host;
+- documented availability, outage, compromise, key rotation, retention, and recovery policies;
+- public or independently auditable verification of sequence continuity and checkpoint consistency.
+
+A single remote database without independent witnesses is not sufficient: it can itself be restored or cloned. A quorum or transparency design must state its trust assumptions and demonstrate split-view/rollback detection. No service should be described as trustless merely because it is remote.
+
+## 4. Required signer state machine
+
+`UNPROVISIONED -> ACTIVE -> RETIRED`
+
+- `UNPROVISIONED`: no signing; provision and verify the external authority identity.
+- `ACTIVE`: reserve from exactly one configured authority; verify each receipt; sign only after a unique reservation is irrevocably committed.
+- `RETIRED`: no further signing if authority identity changes, state is missing, a counter resets, receipts conflict, sequence continuity is ambiguous, capacity is exhausted, or the authority is unavailable beyond policy.
+
+There is no automatic fallback from hardware/remote authority to SQLite, another authority, a restored backup, or an in-memory counter. Authority changes require a new Trifold root/key and a separately reviewed migration plan; never reuse the old one-time key under a fresh counter.
+
+## 5. Threat model and mandatory tests
+
+Test at minimum:
+
+- concurrent reservations from threads, processes, and independent hosts;
+- duplicate request IDs, lost responses, retries, and reordered responses;
+- crash/power loss before and after authority commit, receipt delivery, local persistence, and signature emission;
+- restoration of old signer database and full VM snapshot;
+- cloned signer state on a second host;
+- authority restart, failover, stale replica, split brain, and attempted rollback;
+- receipt tampering, wrong genesis/root/capacity, replay, and forged authority identity;
+- counter reset, device replacement, counter exhaustion, and authorization failure;
+- pool exhaustion and all fail-closed paths.
+
+The acceptance property is stronger than “all tests passed”: for every test trace, no two successful signature operations may use the same leaf index for the same one-time key. Lost allocations are permitted. A second independent implementation must verify receipts and reproduce the allocation history.
+
+## 6. Release gate
+
+Do not integrate this proposal into wallet signing until a concrete authority has been selected, implemented, independently reviewed, and tested against the complete threat model. The current SQLite signer remains experimental and must not handle funds. No consensus activation, wallet default change, balance migration, merge, or production signing is authorized by this design document.
