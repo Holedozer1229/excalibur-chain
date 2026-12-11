@@ -141,3 +141,10 @@ This is a conditional safety argument, not a trustless guarantee. It depends on:
 - A second independent verifier, cross-host fault-injection environment, security review, and operational audit remain mandatory.
 
 This implementation narrows the missing layer but does not establish production-grade anti-rollback or make the signer suitable for funds. Keep the allocator and `QuorumTrifold2Signer` experimental and disconnected from production wallets until every release gate is independently satisfied.
+
+
+## 9. Receipt and witness scope hardening
+
+The witness implementation now parses the checkpoint payload itself and checks the embedded allocator ID, sequence, previous checkpoint, canonical reservation request, network genesis, Trifold root, and capacity against its provisioned scope before signing. It independently recomputes the reservation-record hash. The receipt verifier independently recomputes that record hash and requires the expected allocator ID in addition to the exact request and three distinct pinned witness signatures. This closes a prior gap in which a witness could have signed an opaque allocator-supplied hash without validating the checkpoint's scope.
+
+The quorum test file now contains 14 tests, including 16-way thread contention and 12 reservations across six separate processes. These are authored, not yet executed. The workflow file is currently present only on `qlock-v2-spec`; it is absent from `master`, so GitHub Actions will not trigger push runs for this branch until a workflow is present on the default branch. No change to `master` has been made to bootstrap CI. The workflow now installs a bounded `cryptography` dependency before running unittest discovery.
