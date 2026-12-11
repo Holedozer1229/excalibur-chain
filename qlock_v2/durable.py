@@ -50,9 +50,14 @@ class DurableTrifold2Signer:
             raise ReservationError("signer-state path is not a regular file")
         existed = self.path.exists()
         if not existed:
-            fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-            os.close(fd)
-            self._fsync_directory(parent)
+            try:
+                fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            except FileExistsError:
+                # Another process won first-time creation; validate it below.
+                pass
+            else:
+                os.close(fd)
+                self._fsync_directory(parent)
         try:
             os.chmod(self.path, 0o600)
         except OSError as exc:
