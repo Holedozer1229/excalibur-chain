@@ -88,7 +88,7 @@ The implementation must specify and test canonical CompactSize rules, bounds, in
 
 A signature is exactly: `height[1] || leaf_index[4, big-endian] || 384 pairs[96 bytes each] || ternary authentication path[height × 96]`. Each pair is `revealed_secret[48] || opposite_public_element[48]`. The path is leaf-to-root; at each level it contains the two non-selected child hashes in ascending child-slot order. Total size at height 6: **37,445 bytes** (5 + 384 × 96 + 6 × 2 × 48). The verifier derives the selected child slot from the corresponding base-3 digit of `leaf_index`. Reject any other length, height, index, or non-canonical path ordering.
 
-No leaf may sign more than one message. The wallet must atomically reserve and durably fsync the leaf index **before** constructing or returning any signature. A crash may burn a leaf; it must never make a leaf available again.
+No leaf may sign more than one message. The wallet must atomically reserve and durably fsync the leaf index **before** constructing or returning any signature. A crash may burn a leaf; it must never make a leaf available again. The experimental SQLite implementation is described in §4.4; its rollback limitation means it is not approved for funds.
 
 ### 4.2 Ternary Merkle tree
 
@@ -107,6 +107,21 @@ The 48-byte root is the PQH2 output commitment. A proof with an incorrect height
 The consensus state rejects a second spend of the same `(root, leaf_index)` on a given chain history. Wallet state is stricter: once a signature has been produced or exposed, the leaf is permanently burned even if the transaction is dropped, replaced, conflicted, or later orphaned by a reorganization.
 
 The chain registry is not a substitute for wallet persistence: an off-chain signature or an orphaned-branch signature may be unknown to the current active chain. Wallet restore must import monotonic signer state; it must never reset a counter or infer freshness from the active chain alone.
+
+### 4.4 Experimental durable reservation reference
+
+The branch includes an experimental SQLite reference signer in `qlock_v2/durable.py`. It is not a production wallet implementation. Its intended ordering is:
+
+1. Open the signer-state database with private file permissions.
+2. Acquire the SQLite writer lock using `BEGIN IMMEDIATE`.
+3. Read the next monotonic leaf index and insert its permanent-burn record.
+4. Advance the stored next index in the same transaction.
+5. Commit using SQLite `synchronous=FULL` before deriving or returning any signature.
+6. Only after the durable commit, construct the Lamport signature.
+
+Concurrent processes serialize through the database write lock. If the process crashes after commit but before returning a signature, the leaf remains burned. A failed signing attempt also leaves the reservation burned. Exhaustion, database errors, and mismatched network/root/capacity metadata fail closed.
+
+**Critical limitation:** SQLite durability does not prevent rollback to an older database backup, deletion/replacement of the state file, malicious local modification, VM snapshot rollback, or cloned signer state on another device. Those can re-enable already-used leaf indices. A production design needs independently protected anti-rollback state (for example, a hardware-backed monotonic counter or a separately administered append-only remote reservation service), a secure backup/restore protocol, and tested wallet integration. Do not treat this reference signer as safe for funds.
 
 ## 5. QHTLC2 descriptor and recovery
 
@@ -209,4 +224,4 @@ No activation, wallet default change, or balance migration until all gates pass:
 7. external cryptographic and consensus review;
 8. documented activation mechanism, node upgrade policy, and explicit project-owner authorization.
 
-**Current gate status:** draft reference code exists for serialization, descriptors, hashing, and Trifold2. No independently verified vectors, independent implementation, audit, activation, or migration is claimed by this document.
+**Current gate status:** draft reference code exists for serialization, descriptors, hashing, and Trifold2. An experimental SQLite reservation reference and adversarial lifecycle tests have been added, but they have not yet passed CI or external review. No independently verified vectors, independent implementation, audit, activation, or migration is claimed by this document.
