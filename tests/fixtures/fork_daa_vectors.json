@@ -1,0 +1,47 @@
+{
+  "network": "fork",
+  "vectors": [
+    {
+      "name": "before-window-warmup",
+      "height": 59,
+      "ancestors": [],
+      "expected_bits": "0x1f000100"
+    },
+    {
+      "name": "daa-activation-per-block-retarget",
+      "height": 74,
+      "ancestors": [
+        {"height": 14, "time": 100000, "bits": "0x1f000100"},
+        {"height": 73, "time": 101800, "bits": "0x1f000100"}
+      ],
+      "expected_bits": "0x1e008000"
+    },
+    {
+      "name": "pre-boundary-retarget",
+      "height": 120,
+      "ancestors": [
+        {"height": 60, "time": 1000000, "bits": "0x1f000100"},
+        {"height": 119, "time": 1001800, "bits": "0x1f000100"}
+      ],
+      "expected_bits": "0x1e008000"
+    },
+    {
+      "name": "cumulative-four-window-clamp",
+      "height": 30000,
+      "ancestors": [
+        {"height": 29760, "time": 999996400, "bits": "0x1c123456"},
+        {"height": 29940, "time": 999999100, "bits": "0x1c123456"},
+        {"height": 29999, "time": 1000000000, "bits": "0x1c123456"}
+      ],
+      "expected_bits": "0x1c091a2a"
+    },
+    {
+      "name": "post-boundary-inherit-parent-bits",
+      "height": 30001,
+      "ancestors": [
+        {"height": 30000, "time": 1000000000, "bits": "0x1c123456"}
+      ],
+      "expected_bits": "0x1c123456"
+    }
+  ]
+}

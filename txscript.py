@@ -10,6 +10,7 @@ import secp256k1 as secp
 from genesis_fork import (sha256d, ser_varint, push, subsidy,
                           qlock_activation,
                           qday_activation,
+                          pqh2_activation,
                           htlc_activation,
                           qhtlc_activation,
                           bridge_activation,
@@ -347,7 +348,7 @@ def lock_open() -> bytes:
 # upgrade. For a key whose pubkey is still hidden, use PKH (hash) or
 # PQH (Trifold), not bridge. Canonical PKH remains the compressed
 # form; bridge is the fix when a key's form is unknown or mixed.
-# Activates at BRIDGE_ACTIVATION (staged 100000, not deployed).
+# Activated at BRIDGE_ACTIVATION; see the fork parameters in genesis_fork.py.
 def lock_bridge_for_pubkey(pubkey) -> bytes:
     """Bridge lock from a compressed (33) or uncompressed (65) pubkey.
     Both forms of the same key give the IDENTICAL lock."""
@@ -396,6 +397,14 @@ def lock_pqh(h160: bytes) -> bytes:
 def lock_pqh_for_root(root: bytes) -> bytes:
     assert len(root) == 32
     return lock_pqh(hash160(root))
+
+
+# --- PQH2: full-width root commitment (staged at PQH2_ACTIVATION) -----------
+def lock_pqh2_for_root(root: bytes) -> bytes:
+    """Build PQH2: 0x07 + SHA256(Trifold root), a 256-bit commitment."""
+    if not isinstance(root, bytes) or len(root) != 32:
+        raise ValueError("Trifold root must be exactly 32 bytes")
+    return b"\x07" + hashlib.sha256(root).digest()
 
 
 # --- HTLC: structural hash-time lock (activates at HTLC_ACTIVATION) ---------
@@ -461,9 +470,11 @@ def lock_htlc_for_descriptor(descriptor: bytes) -> bytes:
 
 
 def lock_type(spk: bytes):
-    """'pkh' | 'open' | 'pqh' | 'htlc' | 'qhtlc' | 'bridge' | 'knot' | 'p2pk' (legacy) | 'anyone' | None."""
+    """'pkh' | 'open' | 'pqh' | 'pqh2' | 'htlc' | 'qhtlc' | 'bridge' | 'knot' | 'p2pk' (legacy) | 'anyone' | None."""
     if len(spk) == 33 and spk[0] == 0x05:
         return "bridge"
+    if len(spk) == 33 and spk[0] == 0x07:
+        return "pqh2"
     if len(spk) == 21 and spk[0] == 0x06:
         return "knot"
     if len(spk) == 21 and spk[0] == 0x04:
@@ -498,7 +509,7 @@ def lock_quantum(spk: bytes) -> str:
         return "hidden"
     if lt == "htlc":
         return "hidden"  # keys + secret hash hidden behind hash160 until spent
-    if lt == "pqh":
+    if lt in ("pqh", "pqh2"):
         return "pq"
     if lt == "qhtlc":
         return "pq"  # hash-only Trifold claim/refund; no curve key anywhere
@@ -570,8 +581,8 @@ def sign_htlc_refund(t: dict, in_idx: int, lock: bytes, priv: int,
 
 
 # --- QHTLC: quantum HTLC (activates at QHTLC_ACTIVATION) --------------------
-# Built 2026-11-02, staged at 100000 (see genesis_fork.py): NOT deployed
-# to the live fork. A fork UTXO is exactly one lock type, so PQH alone
+# Built 2026-11-02 and activated at QHTLC_ACTIVATION (see genesis_fork.py).
+# A fork UTXO is exactly one lock type, so PQH alone
 # cannot be an HTLC and HTLC alone cannot be post-quantum — this lock
 # combines them: hash-only Trifold claim/refund, with a secret hash
 # and a height timeout carried in a descriptor, exactly as HTLC does
@@ -712,7 +723,7 @@ def sign_qhtlc_refund(t: dict, in_idx: int, lock: bytes, key,
                        QHTLC_REFUND, registry)
 
 # --- KNOT: Mobius torus-knot lock (activates at KNOT_ACTIVATION) ----------
-# BUILT 2026-11-11, STAGED at 100000, NOT deployed to the live fork.
+# Built 2026-11-11 and activated at KNOT_ACTIVATION (see genesis_fork.py).
 # A hash-based, opcode-free lock in the EXCAL spirit (like Trifold:
 # hash-only, quantum-resistant — there is no curve key anywhere in
 # this spend path). The lock commits to a POINT on a specific
@@ -905,6 +916,7 @@ def validate_tx(tx: bytes, utxo: dict, height: int, view: dict = None,
     work = _view_copy(utxo) if view is None else view
     qlock = height >= qlock_activation()  # Lockbox upgrade active?
     qday = height >= qday_activation()    # Q-Day (PQH lock) active?
+    pqh2_active = height >= pqh2_activation()
     htlc_active = height >= htlc_activation()  # HTLC lock active?
     qhtlc_active = height >= qhtlc_activation()  # QHTLC lock active?
     bridge_active = height >= bridge_activation()  # Bridge lock active?
@@ -927,6 +939,7 @@ def validate_tx(tx: bytes, utxo: dict, height: int, view: dict = None,
         lt = lock_type(spk)
         if lt is None or (not qlock and lt in ("pkh", "open")) or \
                 (lt == "pqh" and not qday) or \
+                (lt == "pqh2" and not pqh2_active) or \
                 (lt == "htlc" and not htlc_active) or \
                 (lt == "qhtlc" and not qhtlc_active) or \
                 (lt == "knot" and not knot_active) or \
@@ -996,8 +1009,8 @@ def validate_tx(tx: bytes, utxo: dict, height: int, view: dict = None,
             h = sighash_all(t, i, spk)
             if not secp.verify(pk_v, sig, h):
                 return False, f"input {i}: bad bridge signature", 0
-        elif lt == "pqh":
-            # Q-Day structural authorization: the scriptSig is a Trifold
+        elif lt in ("pqh", "pqh2"):
+            # PQH structural authorization: the scriptSig is a Trifold
             # witness (root + one-time signature + ternary path). The
             # root must hash to the lock; the signature must verify
             # against the root over this tx's sighash. Hash-only: no
@@ -1006,7 +1019,9 @@ def validate_tx(tx: bytes, utxo: dict, height: int, view: dict = None,
                 root, tsig = decode_witness(vin["script"])
             except ValueError as e:
                 return False, f"input {i}: malformed PQH witness: {e}", 0
-            if hash160(root) != spk[1:]:
+            commitment = (hash160(root) if lt == "pqh" else
+                          hashlib.sha256(root).digest())
+            if commitment != spk[1:]:
                 return False, f"input {i}: PQH root does not match lock", 0
             h = sighash_all(t, i, spk)
             if not trifold_verify(root, h, tsig):
@@ -1157,6 +1172,7 @@ def validate_tx(tx: bytes, utxo: dict, height: int, view: dict = None,
         lt = lock_type(vout["script"])
         if lt is None or (not qlock and lt in ("pkh", "open")) or \
                 (lt == "pqh" and not qday) or \
+                (lt == "pqh2" and not pqh2_active) or \
                 (lt == "htlc" and not htlc_active) or \
                 (lt == "qhtlc" and not qhtlc_active) or \
                 (lt == "knot" and not knot_active) or \

@@ -80,6 +80,7 @@ gf.use_network("fork")
 P = gf.network()
 MIN_BITS = P["min_bits"]; WINDOW = P.get("daa_window", 60)
 SPACING = P.get("daa_spacing", 60); DAA_ACT = P.get("daa_activation", 0)
+DAA_BOUNDARY_ACT = P.get("daa_boundary_activation")
 
 RPC_PORT = int(os.environ.get("FORK_RPC_PORT", "9432"))
 HOST = os.environ.get("STRATUM_HOST", "127.0.0.1")
@@ -142,13 +143,39 @@ def required_bits(height, ctx):
     for the fork's DAA parameters (verified over the full chain)."""
     if height < WINDOW or height < DAA_ACT:
         return MIN_BITS
+    if (DAA_BOUNDARY_ACT is not None
+            and height >= DAA_BOUNDARY_ACT
+            and height % WINDOW != 0):
+        parent = ctx.get(height - 1)
+        return parent[1] if parent else MIN_BITS
     first = ctx.get(height - WINDOW); last = ctx.get(height - 1)
     if first is None or last is None:
-        return last[1] if last else MIN_BITS
+        parent = ctx.get(height - 1)
+        return parent[1] if parent and height % WINDOW != 0 else MIN_BITS
     span = last[0] - first[0]
     if span <= 0: span = 1
     target_span = WINDOW * SPACING
     span = max(target_span // 4, min(target_span * 4, span))
+    long_first = ctx.get(height - 4 * WINDOW)
+    if long_first is not None:
+        long_span = last[0] - long_first[0]
+        if long_span <= 0: long_span = 1
+        long_target_span = 4 * target_span
+        long_span = max(
+            long_target_span // 4,
+            min(long_target_span * 4, long_span),
+        )
+        current_target = bits_to_target(last[1])
+        long_target = current_target * long_span // long_target_span
+        long_target = min(long_target, bits_to_target(MIN_BITS))
+        long_bits = target_to_bits(long_target)
+        adjusted_long_target = bits_to_target(long_bits)
+        if current_target > 0:
+            ratio = adjusted_long_target * 100 // current_target
+            if ratio > 400 or ratio < 25:
+                pulled = int((current_target * adjusted_long_target) ** 0.5)
+                pulled = min(pulled, bits_to_target(MIN_BITS))
+                return target_to_bits(pulled)
     nt = bits_to_target(last[1]) * span // target_span
     return target_to_bits(min(nt, bits_to_target(MIN_BITS)))
 
@@ -229,10 +256,11 @@ class Chain:
         if h == self.tip_hash:
             return False
         blk = rpc("getblock", [h])
-        # walk back to fill the context window (heights tip-60 .. tip)
+        # Retain the four-window history used by the cumulative DAA clamp.
         ctx = {blk["height"]: (blk["time"], int(blk["bits"], 16))}
         cur = blk
-        while cur["height"] > blk["height"] - WINDOW and cur["height"] > 0:
+        context_start = max(0, blk["height"] - 4 * WINDOW + 1)
+        while cur["height"] > context_start and cur["height"] > 0:
             cur = rpc("getblock", [cur["prev"]])
             ctx[cur["height"]] = (cur["time"], int(cur["bits"], 16))
         self.ctx = ctx; self.tip = blk; self.tip_hash = h

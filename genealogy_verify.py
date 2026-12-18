@@ -2,18 +2,20 @@
 """
 Genealogy Bridge — reference verifier (spec section 3.1, full-sync mode).
 
-Verifies the Excalibur fork header chain from its anchor to the live tip:
+Verifies a supplied Excalibur fork header history from its anchor:
   anchor  = Bitcoin block 968698's header (byte-exact, fork block 0)
   checks  = header hash recomputation, PoW (self or AuxPoW per consensus),
             prev linkage, strictly increasing time, exact DAA bits
             recomputation (window 60 / spacing 60 / 4x clamp / activation 74),
             chainwork accumulation (total and fork-native)
-  vectors = heights 25344 / 25351 (countersignature lineage) + live RPC tip
+  vectors = recorded header hashes at heights 25344 / 25351 (not signatures)
+  tip     = local RPC active tip, or highest-height record if RPC is unavailable
   anchor cross-check against mempool.space (public BTC record)
 
 Independent implementation: consensus rules replicated from genesis_fork.py
 by reading the code, not by importing it. Stdlib only (curl subprocess for
-the public cross-check, per sandbox egress rules).
+the public cross-check). This is a header verifier, not a transaction/UTXO
+validator or proof of a globally canonical network tip.
 """
 import hashlib, json, os, struct, subprocess, sys, time
 
@@ -26,8 +28,13 @@ CHAIN_FILE = os.environ.get("EXCAL_CHAIN_FILE") or (sys.argv[1] if len(sys.argv)
 # --- consensus constants (genesis_fork.py, fork network) ---
 MIN_BITS = 0x1F000100
 DAA_WINDOW, DAA_SPACING, DAA_ACTIVATION = 60, 60, 74
+DAA_BOUNDARY_ACTIVATION = 29700
 AUXPOW_ACTIVATION = 23785
 AUXPOW_MAGIC = b"\xfa\xbe" + b"mm"
+LINEAGE_HEADER_VECTORS = {
+    25344: "0000005d63e0b57f1d652f117533b6fb4824bec6cf7a90e4aee963b1ac256abc",
+    25351: "000000574ecf57d25781c510ec0a659bc511bbae7e708426faa1094157f50b0f",
+}
 
 # --- the anchor: BTC block 968698 header (fork block 0) ---
 FORK_BTC_HEIGHT = 968698
@@ -63,17 +70,50 @@ def target_to_bits(target):
     return (size << 24) | (compact & 0x7FFFFF)
 
 def expected_bits(height, hist):
-    """Exact replication of the node's windowed DAA. hist[h] = (time, bits)."""
-    if height < DAA_WINDOW: return MIN_BITS
-    if height < DAA_ACTIVATION: return MIN_BITS
-    first = hist[height - DAA_WINDOW]; last = hist[height - 1]
+    """Replicate the fork validator DAA. hist[h] = (time, bits)."""
+    if height < DAA_WINDOW or height < DAA_ACTIVATION:
+        return MIN_BITS
+    last = hist[height - 1]
+    if (height >= DAA_BOUNDARY_ACTIVATION
+            and height % DAA_WINDOW != 0):
+        return last[1]
+    first = hist[height - DAA_WINDOW]
     timespan = last[0] - first[0]
     if timespan <= 0: timespan = 1
     target_span = DAA_WINDOW * DAA_SPACING
     timespan = max(target_span // 4, min(target_span * 4, timespan))
+    long_first_height = height - 4 * DAA_WINDOW
+    if long_first_height >= 0:
+        long_timespan = last[0] - hist[long_first_height][0]
+        if long_timespan <= 0: long_timespan = 1
+        long_target_span = 4 * target_span
+        long_timespan = max(
+            long_target_span // 4,
+            min(long_target_span * 4, long_timespan),
+        )
+        current_target = bits_to_target(last[1])
+        long_target = current_target * long_timespan // long_target_span
+        long_target = min(long_target, bits_to_target(MIN_BITS))
+        long_bits = target_to_bits(long_target)
+        adjusted_long_target = bits_to_target(long_bits)
+        if current_target > 0:
+            ratio = adjusted_long_target * 100 // current_target
+            if ratio > 400 or ratio < 25:
+                # Match the node's binary64 square-root rounding exactly.
+                pulled = int((current_target * adjusted_long_target) ** 0.5)
+                pulled = min(pulled, bits_to_target(MIN_BITS))
+                return target_to_bits(pulled)
     new_target = bits_to_target(last[1]) * timespan // target_span
     new_target = min(new_target, bits_to_target(MIN_BITS))
     return target_to_bits(new_target)
+
+def lineage_vector_failures(vectors):
+    return [
+        (height, f"recorded header hash mismatch: got {vectors.get(height)!r}, "
+                 f"expected {expected!r}")
+        for height, expected in LINEAGE_HEADER_VECTORS.items()
+        if vectors.get(height) != expected
+    ]
 
 def merkle_branch_root(leaf, branch, index):
     h = bytes(leaf); idx = int(index)
@@ -109,6 +149,7 @@ def rpc(method, params=[]):
 
 def main():
     t0 = time.time()
+    anchor_crosscheck = None
     print("== Genealogy reference verifier (full-sync from anchor) ==")
     anchor_bytes = ser_header(ANCHOR)
     anchor_hash = sha256d(anchor_bytes)
@@ -124,12 +165,15 @@ def main():
         blk = json.loads(subprocess.run(["curl", "-s", "-m", "20",
                                          f"https://mempool.space/api/block/{h}"],
                                         capture_output=True, text=True).stdout)
-        ok = (h == FORK_BTC_HASH_DISPLAY and blk["version"] == ANCHOR["version"]
-              and blk["timestamp"] == ANCHOR["time"] and blk["bits"] == ANCHOR["bits"]
-              and blk["nonce"] == ANCHOR["nonce"]
-              and bytes.fromhex(blk["previousblockhash"])[::-1] == ANCHOR["prev"]
-              and bytes.fromhex(blk["merkle_root"])[::-1] == ANCHOR["merkle"])
-        print(f"anchor cross-check vs mempool.space (public BTC record): {'PASS' if ok else 'FAIL'}")
+        anchor_crosscheck = (
+            h == FORK_BTC_HASH_DISPLAY and blk["version"] == ANCHOR["version"]
+            and blk["timestamp"] == ANCHOR["time"] and blk["bits"] == ANCHOR["bits"]
+            and blk["nonce"] == ANCHOR["nonce"]
+            and bytes.fromhex(blk["previousblockhash"])[::-1] == ANCHOR["prev"]
+            and bytes.fromhex(blk["merkle_root"])[::-1] == ANCHOR["merkle"]
+        )
+        print(f"anchor cross-check vs mempool.space (public BTC record): "
+              f"{'PASS' if anchor_crosscheck else 'FAIL'}")
     except Exception as e:
         print(f"anchor cross-check unavailable ({e}); internal consistency still enforced")
 
@@ -138,6 +182,7 @@ def main():
     with open(CHAIN_FILE) as f:
         for line in f:
             r = json.loads(line); byhash[r["hash"]] = r
+    tip_source = "local node RPC active-chain tip"
     try:
         tip_hash = rpc("getbestblockhash"); tip_height = rpc("getblockcount")
     except Exception as e:
@@ -146,6 +191,7 @@ def main():
         print(f"live RPC tip unavailable ({e}); walking from the highest record in the file")
         tip_rec = max(byhash.values(), key=lambda r: r["height"])
         tip_hash, tip_height = tip_rec["hash"], tip_rec["height"]
+        tip_source = "highest-height record fallback (not a fork-choice calculation)"
     chain = []
     h = tip_hash
     while h in byhash:
@@ -206,18 +252,29 @@ def main():
         if height in (25344, 25351):
             vectors[height] = rec["hash"]
 
+    failures.extend(lineage_vector_failures(vectors))
+    if anchor_crosscheck is False:
+        failures.append((0, "public Bitcoin anchor cross-check mismatch"))
     ok = not failures and chain[-1]["hash"] == tip_hash and len(chain) == tip_height + 1
     print(f"self-PoW blocks: {n_self} | AuxPoW blocks: {n_aux} | bits accepted via grace path: {n_grace}")
     print(f"chainwork total: {work_total} (2^{work_total.bit_length()-1} scale)")
     print(f"chainwork fork-native (excl. anchor): {work_native}")
-    for ht, expect_stored in ((25344, "0000005d63e0b57f1d652f117533b6fb4824bec6cf7a90e4aee963b1ac256abc"),
-                              (25351, "000000574ecf57d25781c510ec0a659bc511bbae7e708426faa1094157f50b0f")):
+    for ht, expect_stored in LINEAGE_HEADER_VECTORS.items():
         got = vectors.get(ht)
-        print(f"test vector height {ht}: on-chain hash {got} | matches lineage record: {got == expect_stored}")
+        print(f"header vector height {ht}: hash {got} | matches recorded value: "
+              f"{got == expect_stored}")
     if failures:
         print(f"FAILURES: {failures[:5]}")
-    print(f"VERDICT: {'ALL CHECKS PASS' if ok else 'FAILED'} — {len(chain)} headers verified from the "
+    if not ok:
+        verdict = "FAILED"
+    elif anchor_crosscheck is None:
+        verdict = "PARTIAL PASS — header checks passed; public Bitcoin anchor cross-check unavailable"
+    else:
+        verdict = "PASS — header checks and public Bitcoin anchor cross-check passed"
+    print(f"VERDICT: {verdict} — {len(chain)} headers checked from the "
           f"BTC-{FORK_BTC_HEIGHT} anchor to tip {tip_hash[:16]}… in {time.time()-t0:.1f}s")
+    print(f"SCOPE: tip source: {tip_source}; header/PoW/DAA/AuxPoW checks only; "
+          "no transaction or UTXO validation, and no global canonicality proof.")
 
     ckpt = {
         "bridge": "genealogy", "spec": "genealogy-bridge-spec.md v0.1 (anchor corrected)",

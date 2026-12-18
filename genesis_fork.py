@@ -26,6 +26,7 @@ NETWORKS = {
         "magic": 0x47534601,
         "qlock_activation": 102,
         "qday_activation": 25212,
+        "pqh2_activation": 100000,
     },
     "testnet": {
         "ticker": "tEXCAL",
@@ -38,6 +39,7 @@ NETWORKS = {
         "magic": 0x47534602,
         "qlock_activation": 102,
         "qday_activation": 25212,
+        "pqh2_activation": 100000,
     },
     "fork": {
         # Fork of the live Bitcoin chain at BTC block 968698. Lockbox
@@ -87,6 +89,7 @@ NETWORKS = {
         "p2p_port": 9433,
         "magic": 0x47534603,
         "qlock_activation": 0,
+        "pqh2_activation": 100000,
     },
 }
 PARAMS = NETWORKS
@@ -116,6 +119,18 @@ QDAY_ACTIVATION = 25212
 def qday_activation():
     """Q-Day activation height for the currently selected network."""
     return _active.get("qday_activation", QDAY_ACTIVATION)
+
+
+# --- PQH2 upgrade -----------------------------------------------------------
+# PQH2 uses a distinct lock version committing to the full 32-byte SHA-256
+# digest of the Trifold root. It is staged at 100000; all network participants
+# must upgrade and coordinate before activation.
+PQH2_ACTIVATION = 100000
+
+
+def pqh2_activation():
+    """PQH2 activation height for the currently selected network."""
+    return _active.get("pqh2_activation", PQH2_ACTIVATION)
 
 
 # --- HTLC upgrade -----------------------------------------------------------
@@ -612,6 +627,17 @@ def _parent_hash(prev):
     return _header_hash_of(prev)
 
 
+def _validation_context_span():
+    """Return the bounded ancestor history read by block validation.
+
+    Difficulty adjustment reads at most four windows back and MTP reads
+    eleven blocks back. Keep the existing 2016-block ceiling so legacy
+    networks retain exactly the same history context.
+    """
+    window = _active.get("daa_window", _active["retarget_interval"])
+    return min(2016, max(11, 4 * window))
+
+
 def validate_block(blk, prev, height, chain, utxo=None, skip_pow=False,
                    spent_pairs=None):
     """Full block validation. Returns None if valid, else an error string.
@@ -637,7 +663,8 @@ def validate_block(blk, prev, height, chain, utxo=None, skip_pow=False,
     if blk["time"] > time.time() + 7200:
         return "timestamp too far in future"
     ctx = {}
-    for h in range(max(0, height - 2016), height):
+    context_span = _validation_context_span()
+    for h in range(max(0, height - context_span), height):
         rec = chain[h] if h < len(chain) else None
         if rec is not None:
             ctx[h] = {"time": rec["time"], "bits": rec["bits"]}

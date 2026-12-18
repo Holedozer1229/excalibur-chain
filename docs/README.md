@@ -2,11 +2,11 @@
 
 ![Excalibur — the sword in the stone](docs/assets/hero.webp)
 
-**Aetherion-Excalibur is the first hard fork to rebuild Bitcoin's locks from scratch: opcode-free and quantum-resistant.** The coin is **EXCAL**. Its block 0 is **Bitcoin block 968,698** — a live fork you can verify yourself in about two minutes with nothing but the files in this repo and a Python interpreter.
+**Aetherion-Excalibur (EXCAL) is an experimental Bitcoin-derived chain with fixed lock types instead of general-purpose Bitcoin Script.** Its Trifold design is unaudited; “post-quantum” describes the design goal, not a proven security guarantee. Block 0 references Bitcoin block 968,698.
 
 > Aetherion is a proof, not a promise. Glass box, not black box. Auditable AI.
 
-**Live status, verified 2026-11-14:** fork tip **47,301**; the reference verifier walked all **47,302** headers from the anchor and passed in 144.4 s. Bitcoin tip 975,843. The solo miner is hashing at ~3.87M H/s in pool mode while the local Bitcoin node re-syncs.
+**Historical verification snapshot, 2026-11-14:** fork tip **47,301**; the reference verifier reported 47,302 headers checked in 144.4 s. This is not current node telemetry or a global canonicality proof. Bitcoin tip 975,843 at that snapshot.
 
 > [Whitepaper (PDF)](https://holedozer1229.github.io/excalibur-chain/aetherion-excalibur-whitepaper.pdf) ·
 > [Offer page](https://holedozer1229.github.io/excalibur-chain/) ·
@@ -14,38 +14,43 @@
 > [Dr. Time record](https://holedozer1229.github.io/excalibur-chain/drtime.html) ·
 > [Nostr](https://primal.net/p/npub17mnpcfdwfxh9ld2z4629jpne57pshdmlnfx03xwlam5j84nywhcqapnt6d)
 
+Normative implementation reference: [Fork Consensus Specification](CONSENSUS_SPEC.md).
+It records the current validator behavior and trust boundaries; it is not an
+independent audit or a claim of global canonicality.
+
 ## What EXCAL is
 
-EXCAL is a Bitcoin hard fork — same proof-of-work, same 21-million-coin shape (50 EXCAL subsidy, halving every 210,000 blocks, 60-second spacing) — with the locking system rebuilt from scratch. Bitcoin's script opcodes are gone. In their place: small, hash-based locks. A coin is locked to a hash; it is spent by revealing a preimage or a hash-only signature. No elliptic curves in the spend path of the post-quantum locks, and no new opcodes to audit.
+EXCAL is a Bitcoin hard fork — same proof-of-work, same 21-million-coin shape (50 EXCAL subsidy, halving every 210,000 blocks, 60-second spacing) — with the locking system rebuilt from scratch. Bitcoin's script opcodes are gone. In their place are fixed-format locks. Trifold spends are hash-only in the implementation; that fact alone does not establish quantum security or a smaller consensus attack surface.
 
 Denominations: whole coins are **EXCAL**; the smallest unit is the **sword** — 1 EXCAL = 100,000,000 swords. Testnet coins are tEXCAL.
 
-The locks, live on-chain:
+Fork lock types and configured activation heights:
 
 | Lock | Code | Since | What it is |
 | --- | --- | --- | --- |
-| PKH | `0x00` + hash160(pubkey) | height 102 | Pay to a public-key hash |
-| OPEN | `0xff` | height 102 | Anyone-can-spend (coinbase uses this) |
-| PQH | `0x02` + hash160(Trifold root) | height 25,212 | Post-quantum hash lock, spent by hash-only Trifold witnesses (~25 KB) |
+| PKH | `0x00` + hash160(pubkey) | fork height 0 | Pay to a public-key hash |
+| OPEN | `0xff` | fork height 0 | Anyone-can-spend |
+| PQH | `0x02` + hash160(Trifold root) | height 25,212 | Experimental Trifold hash lock; 160-bit root commitment |
 | HTLC | `0x03` | height 36,010 | Hash-time-locked contract |
-| QHTLC | `0x04` | height 40,040 | Quantum-resistant HTLC — the sale lots below use this |
+| QHTLC | `0x04` | height 40,040 | Experimental Trifold claim/refund lock; 160-bit descriptor commitment |
 | BRIDGE | `0x05` | height 39,200 | Bridge lock |
-| KNOT | `0x06` | staged, **not activated** | Möbius torus-knot lock — built and tested 60/60, activation proposed at 100,000, proposal only |
+| KNOT | `0x06` | height 44,520 | Möbius torus-knot lock |
+| PQH2 | `0x07` + SHA256(root) | configured for height 100,000 | Full-width Trifold root commitment; not active at the current recorded tip |
 
-## How an investor verifies every claim
+## How to inspect the available evidence
 
-Nothing here asks to be believed. Each claim has a check you can run:
+The checks below have specific scope and do not establish every claim:
 
-1. **The chain is real and anchored to Bitcoin.** `python3 genealogy_verify.py` walks every header from the Bitcoin 968,698 anchor to the tip and checks every difficulty transition and every AuxPoW attachment. Latest run, 2026-11-14: **47,302 headers, ALL CHECKS PASS, 144.4 s.** Checkpoint: `genealogy_checkpoint.json`.
-2. **The work is real.** Fork-native proof-of-work since the anchor: **1,910,560,442,042 hashes** (31,836 self-PoW blocks + 15,465 AuxPoW blocks, 18,304 accepted under the consensus grace rule) — replicated exactly by the verifier.
-3. **The post-quantum locks are live, not promised.** The first PQH spend is on-chain (blocks 25,272 / 25,274). The Trifold lineage is on-chain too: fork block 25,344 carries a hash-only signature over the byte-exact Bitcoin genesis header; block 25,351 signs 25,344's header. The verifier re-checked both test vectors against the live chain on 2026-11-14: both match.
+1. **Inspect the supplied header history.** `python3 genealogy_verify.py` checks the Bitcoin 968,698 anchor, header hashes, proof of work, difficulty transitions, and AuxPoW attachments. If the local RPC is unavailable, it starts from the highest-height record, not the greatest-chainwork branch. This does not validate transactions or UTXO transitions, or prove global network canonicality. See [Proof-First Lab](PROOF_FIRST.md).
+2. **Historical work estimate.** The 2026-11-14 snapshot reports **1,910,560,442,042 hashes** (31,836 self-PoW blocks + 15,465 AuxPoW blocks, 18,304 accepted under the consensus grace rule). This is derived from that supplied history, not a comparison of competing network tips.
+3. **Recorded lock and lineage examples.** The repository records PQH spend claims at blocks 25,272 / 25,274. The verifier's vectors at 25,344 / 25,351 compare header hashes only; they do not verify Trifold signatures or transaction validity.
 4. **The sale is funded on-chain.** The three lots below are locked on the fork — check the funding transactions in `self-serve/lots/`.
 5. **The token is on-chain.** URUU lives on zkSync Era: contract [`0x5B6C9d85465Cc6FFe84039183872239657D90208`](https://explorer.zksync.io/address/0x5B6C9d85465Cc6FFe84039183872239657D90208), name "Camelot Excalibur URUU", total supply exactly **100,000,000** (verified against the Era RPC, 2026-11-14).
 6. **The people are reachable.** Nostr: `npub17mnpcfdwfxh9ld2z4629jpne57pshdmlnfx03xwlam5j84nywhcqapnt6d` (12 notes; #12 is the Dr. Time announcement). Offer threads: issues [#2](https://github.com/Holedozer1229/excalibur-chain/issues/2), [#3](https://github.com/Holedozer1229/excalibur-chain/issues/3), [#4](https://github.com/Holedozer1229/excalibur-chain/issues/4).
 
 ## The first sale — 1 EXCAL = 1 BTC, funded on-chain
 
-Three lots are locked on the fork right now. First funded HTLC wins; later fundings refund after the timeout. No DMs, no trust, just code.
+Three lots are described as locked on the fork. The exchange is counterparty-dependent; review the BTC claim and refund paths before funding.
 
 | Lot | Locked | Fork block | Funding tx |
 | --- | --- | --- | --- |
@@ -53,12 +58,12 @@ Three lots are locked on the fork right now. First funded HTLC wins; later fundi
 | 1,000 EXCAL — you name the price | 1,000 EXCAL | 42,899 | `4873ebb3a40b83f2401266587aba9f73bf837dd51349e07029b06819fcccfc95` |
 | 0.001 EXCAL pilot = 0.001 BTC | 0.001 EXCAL | 43,571 | `6ee1f5da1aaa83c0652603a3f2f07018603b8d1d32b7fda26edfa500b0e1c439` |
 
-The locks are QHTLC — hash-based, quantum-resistant Trifold signatures, not ECDSA. The self-serve kit (`self-serve/`) builds your BTC HTLC funding transaction; the watcher verifies your funding and publishes your encrypted claim seed. The signal address is published on the [offer page](https://holedozer1229.github.io/excalibur-chain/).
+The lots use QHTLC with Trifold witnesses, not ECDSA. This is an experimental, unaudited construction with a 160-bit HASH160 descriptor commitment; it is not evidence of quantum-safe security. The self-serve kit (`self-serve/`) builds your BTC HTLC funding transaction; the watcher verifies your funding and publishes your encrypted claim seed. The signal address is published on the [offer page](https://holedozer1229.github.io/excalibur-chain/).
 
 ## Architecture in plain words
 
 - **Node** (`excalibur.py`, `genesis_fork.py`, `chainstate.py`, `node_rpc.py`, `p2p.py`): a pure-stdlib Python full node and JSON-RPC server — no pip dependencies, no build step. Serves the fork chain (RPC 9432, P2P 9433), plus mainnet/testnet modes.
-- **Mining** (`fork_sniper.py`, `stratum_fork.py`, `grace_miner.py`, `btc_core6f.c`): merge-mined against Bitcoin (AuxPoW) plus native self-PoW. Difficulty is frozen inside each 60-block window and retargets exactly at window boundaries. `stratum_fork.py` is a stratum shim: point any standard SHA-256d stratum miner at it and you are mining EXCAL. A native Windows miner port is on master (`WINDOWS_MINER.md`, verified 349,321 H/s on a laptop, submit accepted).
+- **Mining** (`fork_sniper.py`, `stratum_fork.py`, `grace_miner.py`, `btc_core6f.c`): merge-mined against Bitcoin (AuxPoW) plus native self-PoW. The fork uses per-block retargeting from height 74 until height 29,700, then retargets at 60-block boundaries; the validator also accepts inherited parent bits off-boundary. See the [consensus specification](CONSENSUS_SPEC.md) and its DAA vectors.
 - **Locks** (`txscript.py`, `trifold_lockbox.py`, `caduceus.py`): the opcode-free lockbox, the Trifold hash-only signature scheme (ternary Merkle tree, pattern-fold key schedule), and the 41-check Caduceus conformance suite.
 - **Wallet** (`excalibur_wallet/`, 13 modules): a unified `excalibur` CLI — BIP-39 (12/24-word, AES-256-CTR+HMAC at rest), live-RPC ledger with chain-file fallback and verified light-ledger snapshots, send = build/sign/verify only (no broadcast path by design), PKH/OPEN/PQH/HTLC/QHTLC/BRIDGE locks, read-only URUU view. Test suite: 90 passed, 0 failed, 1 skipped (environmental). A Linux one-file binary is built (`build_wallet_exe.py`); the Windows `.exe` builds on a Windows machine (`build_exe.bat`).
 - **Light ledger** (`lightledger.py`, `light-ledger/`): the fork's UTXO set as a snapshot committed by two sorted-Merkle roots (overlay + spent tombstones), with Trifold-signed checkpoints and a URUU bond on zkSync Era (1,000 URUU, 24 h fraud window). A real-chain test passed at tip 44,523 (44,414 overlay entries, 2,226,150 EXCAL; tamper test rejected; omission fraud proof proven against a tampered checkpoint, correctly failing against an honest one). The anchor and swap contracts compile clean. **Not deployed** — deployment needs the deployer key and ETH gas. Trust model, stated plainly: no trust in the auditor's key; what remains is zkSync consensus + contract code + at least one honest watcher in the window + the fraud verifier. Full replay is the only trust-free path.
@@ -66,27 +71,27 @@ The locks are QHTLC — hash-based, quantum-resistant Trifold signatures, not EC
 
 ## Dr. Time — one countersignature, three chains
 
-![Three chains, one countersignature](docs/assets/three-chains.webp)
+![Dr. Time chain-status illustration](docs/assets/three-chains.webp)
 
-A Trifold countersignature over the exact 80-byte header of Bitcoin's invalid overflow block 74,638 (root `7083fbeb…`, leaf 0) now lives on three chains at once:
+A local Trifold signature bundle covers the exact 80-byte header of Bitcoin's invalid overflow block 74,638 (root `7083fbeb…`, leaf 0). The repository records these chain-status claims; marker text is not proof of external-chain inclusion:
 
-- **Excalibur fork, block 43,750** — sealed, tag `OVERFLOW COUNTERSIGNED 7083fbeb - DR. TIME 2026-11-11`.
-- **Excalibur fork, block 43,924** — sealed, tag `DRTIME ON 3 CHAINS - T4 8f81d522 efbe4a1b - 2026-11-12`.
-- **Bitcoin testnet4** — two OP_RETURN transactions, `8f81d522…` and `efbe4a1b…`.
-- **Bitcoin mainnet** — the same payloads are armed in the coinbase lottery for the next solo block this rig finds.
+- **Excalibur fork, block 43,750** — local marker text: `OVERFLOW COUNTERSIGNED 7083fbeb - DR. TIME 2026-11-11`.
+- **Excalibur fork, block 43,924** — local marker text includes testnet4 txid prefixes `8f81d522` and `efbe4a1b`.
+- **Bitcoin testnet4** — inclusion and confirmations for the two recorded txids are not verified by this repository.
+- **Bitcoin mainnet** — the payloads are armed in the coinbase lottery, but no mainnet block has been verified as including them.
 
-The Dr. Time key as a Taproot address (BIP-341, key-path-only): `bc1p4gssg6hrx323xvp6pddnd65aqvnfxc2nmzls7nc5fpgfqfuk67zqyq7vtk` (record: `dr-time-bip341.json`). Scope, stated plainly: this is an Excalibur-key countersignature only — not Satoshi signing, not proof of control of 1A1z, not a claim on the overflow coins. The overflow stays rejected. The arrangement is the point. Full record: [dr-time.html](https://holedozer1229.github.io/excalibur-chain/drtime.html).
+The Dr. Time key as a Taproot address (BIP-341, key-path-only): `bc1p4gssg6hrx323xvp6pddnd65aqvnfxc2nmzls7nc5fpgfqfuk67zqyq7vtk` (record: `dr-time-bip341.json`). The public Trifold root is used directly as the internal scalar, so this is not a secure receiving address. The countersignature is not Satoshi signing, proof of control of 1A1z, or a claim on the overflow coins. Full record: [dr-time.html](https://holedozer1229.github.io/excalibur-chain/drtime.html).
 
-The same BIP-341 construction applied to the public Bitcoin genesis key reproduces the recorded genesis Taproot address exactly: `bc1p9p9wftxmx25ehgltlfn2j8wmgxnm0gwjlm6p2wveytxc5pzgtspqhgrn93` (output key `284ae4ac…`). Public-key math only; it proves nothing about control of the genesis key.
+The same BIP-341 construction applied to the public Bitcoin genesis key derives the counterfactual P2TR address `bc1p9p9wftxmx25ehgltlfn2j8wmgxnm0gwjlm6p2wveytxc5pzgtspqhgrn93` (output key `284ae4ac…`). This is not an output in Bitcoin block 0: the genesis output is P2PK, and the private key is unknown. The derived address proves neither ownership nor spending capability.
 
 ## Messerene / pos28 — the genesis nonce, embedded
 
-The Bitcoin genesis block nonce **2,083,236,893** (`0x7C2BAC1D`) sits at position 28 of the 32-byte Messerene pattern. Read as a scalar, the embedded pattern is a valid key whose pubkey is the SHA-256 preimage of two addresses at once — one key, two encodings:
+The Bitcoin genesis block nonce **2,083,236,893** (`0x7C2BAC1D`) is used at position 28 to derive a separate key from public pattern data. This does not derive the genesis private key or prove control of 1A1z. The resulting public key hashes to two addresses:
 
 - P2PKH (base58): `17GHncLkSxQYC5TdfuNxjkjmNb4ZaepawM`
 - P2WPKH (bech32): `bc1qgj6srdszgygpltt2kc3eqva0alx9g48gj9fyj5`
 
-Both are public by construction (the pattern and the nonce are public). A fingerprint, never a wallet — never fund either address. Verified numbers, including the correction of the first draft's wrong bytes, in [`pos28`](#messerene--pos28--the-genesis-nonce-embedded).
+Both are public by construction because the pattern and nonce are public. They are demonstration addresses, not wallets; never fund them. Verified numbers, including the correction of the first draft's wrong bytes, in [`pos28`](#messerene--pos28--the-genesis-nonce-embedded).
 
 ## Golden Stone — one coin, one height
 
@@ -133,6 +138,7 @@ Aetherion-Excalibur is raising on a **$1.5M SAFE, $8M post-money cap, 20% discou
 | --- | --- |
 | GUI Wallet | CustomTkinter dark theme with Aetherion Oracle aesthetics |
 | Encryption | AES-256-GCM + scrypt KDF key storage |
+| App Updates | Check the latest official GitHub release from the toolbar |
 | Fork Node | Built-in RPC server (port 9432), auto-starts on launch |
 | P2P Database | Persistent SQLite database — peers, txs, blocks survive restart |
 | Bootstrap Server | Auto-discovery server (port 9435) — nodes find each other |
@@ -145,6 +151,12 @@ Aetherion-Excalibur is raising on a **$1.5M SAFE, $8M post-money cap, 20% discou
 | NFT Minting | 13 Knight NFTs with ZK rarity proofs |
 | zkSync Bridge | Cross-chain EXCAL↔URUU bridge with bonding curve |
 | Oracle Chat | Ask the Omniscient Sphinx anything |
+
+### Restore an EXCAL wallet
+
+From the wallet login screen, open an encrypted EXCAL keystore file or restore from a 32-byte EXCAL PQH seed (64 hexadecimal characters, optionally prefixed with `0x`) or a valid 12/24-word BIP39 recovery phrase. Imported keys are saved in a new encrypted wallet profile. BIP39 passphrases are supported; Bitcoin WIF and keys from unrelated wallet formats are not.
+
+The displayed balance comes from the node's validated on-chain UTXO set. It is unavailable while chain data is loading or validation is incomplete; node errors are reported rather than shown as a zero balance.
 
 ### SkyNet P2P — Always-On Node Beacon
 
@@ -200,3 +212,11 @@ dotnet run --project skynet-p2p.cs  # .NET P2P node
 ## Honest scope
 
 EXCAL has no market and no price; this repo claims neither, and no return is promised. Trifold's security is hash-only — the novelty is the arrangement (ternary Merkle tree, pattern-fold key schedule), not a new hardness assumption, and it is unreviewed. The bridge design in `genealogy-bridge-spec.md` is a specification with a working reference verifier, not a deployed bridge. The light ledger is optimistic (trust-minimized), not trust-free. Phase Omega's countersigning is currently silent (see above). What is claimed is exactly what the verifier checks.
+
+**UTXO and reorg caveat:** the Bitcoin block-968,698 snapshot files are absent
+from this checkout, so the node currently builds UTXOs from EXCAL fork blocks
+only; this does not demonstrate a Bitcoin-balance mirror. Snapshot activation
+is configured by local files, and its coinbase hash commitment proves byte
+identity, not snapshot correctness. The 100-block deep-reorg guard is
+node-local, with a wall-clock stale-tip exception; it is not deterministic
+consensus. See the [consensus specification](CONSENSUS_SPEC.md).
