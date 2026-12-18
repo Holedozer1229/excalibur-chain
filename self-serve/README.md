@@ -1,33 +1,10 @@
-# 1,000 EXCAL, 1 EXCAL and 0.001 EXCAL for BTC — self-serve hash-locked swaps (no messaging)
+# Legacy BTC/EXCAL lots: new funding paused
 
-**The offers:** 1,000 EXCAL for whatever BTC you offer — you name the price. 1 EXCAL for exactly 1 BTC (1:1). 0.001 EXCAL for exactly 0.001 BTC (1:1) — the micro pilot. Three lots, same flow — pick one with `--lot 1k` (the default), `--lot 1excal`, or `--lot pilot001`.
+**Do not send BTC or create a new funding transaction for these three lots.** This kit is documented here for people who already funded and for historical verification. Current availability is unknown; past confirmation does not establish current spendability.
 
-The 1,000 EXCAL lot is already committed: funding tx
-`4873ebb3a40b83f2401266587aba9f73bf837dd51349e07029b06819fcccfc95`
-is **confirmed on the Excalibur fork in block 42899** — exactly 1,000
-EXCAL locked in a quantum-resistant QHTLC. The 1 EXCAL lot is committed
-too: funding tx `449fb35dafc7dc8f40faca892845730725961840b0fb945fa8b88b4e902287f1`
-is **confirmed on the Excalibur fork in block 42900** — exactly 1 EXCAL
-locked. The 0.001 EXCAL pilot lot is committed too: funding tx
-`6ee1f5da1aaa83c0652603a3f2f07018603b8d1d32b7fda26edfa500b0e1c439`
-is **confirmed on the Excalibur fork in block 43571** — exactly 0.001
-EXCAL locked. You can verify any lock on the fork chain yourself before
-you fund anything.
+**Settlement model:** These legacy lots are hash-locked, counterparty-dependent exchanges, not trustless atomic swaps. If the maker has claimed your BTC, that funding output can no longer be refunded. Claiming EXCAL requires both the secret revealed by the BTC claim and the claim seed delivered to you. If the EXCAL claim does not confirm in time, the maker may be able to recover the EXCAL at the lot’s fork timeout.
 
-EXCAL is the coin of the Excalibur fork — the first hard fork to rebuild Bitcoin’s locks from scratch: opcode-free and quantum-resistant.
-
-**You do not have to message anyone.** Pick your amount (any amount for the 1,000 EXCAL lot; exactly 1 BTC for the 1 EXCAL lot; exactly 0.001 BTC for the pilot lot), build your funding
-transaction with the script below, sign it in your own wallet, broadcast
-it. The rest happens on-chain and in public. No DMs, no negotiation, no
-waiting on a reply.
-
-**Settlement model — read this first.** This is a hash-locked,
-counterparty-dependent exchange, not a trustless atomic swap. The maker
-claims your BTC first (which reveals the secret on-chain), and you must
-then claim the EXCAL yourself using that secret plus the delivered claim
-seed. If you never claim the EXCAL, your BTC is already gone and the
-EXCAL refunds to the maker at the fork timeout. Claim promptly once the
-secret appears.
+[Already funded? See claim and refund guidance.](#existing-funding-claim-or-refund)
 
 ## Public parameters (verify them yourself — do not trust this file alone)
 
@@ -53,37 +30,13 @@ window relative to the funding confirmation height. Treat that as an
 open safety limitation and do not rely on the stated ~24h as a guaranteed
 post-confirmation refund window.
 
-## How it works (4 steps, zero messages)
+## Existing funding: claim or refund
 
-Get the kit: `git clone https://github.com/Holedozer1229/excalibur-chain.git`
-— everything below lives in `self-serve/`.
+Use these steps only to resolve a transaction you already funded. First check the on-chain status of your actual BTC funding output and the EXCAL lot. If the maker has not spent your BTC output, check the timeout encoded in your own funding transaction. The legacy refund path is available only after that timeout and only while the output remains unspent.
 
-**1. Fund your BTC HTLC — your lot's amount.**
-Run `taker_htlc.py` (stdlib only, no keys leave your machine):
-```
-python3 taker_htlc.py --utxo TXID:VOUT --amount SATS \
-    --refund-pubkey <your compressed pubkey hex> \
-    --change-address <your bc1q change address> [--lot 1excal|pilot001]
-```
-It builds an unsigned PSBT for a funding tx with 4 outputs: your HTLC
-(`amount` sats), an OP_RETURN carrying the lot's tag (`EXCAL1K` for the
-1,000 EXCAL lot, `EXCAL1` for the 1 EXCAL lot, `EXCALPILOT` for the pilot
-lot) + your fresh delivery
-pubkey, the 1,000-sat signal, and your change. It also saves
-`delivery_key.txt` — **keep that file**: it is the only way to decrypt
-the claim seed. Sign the PSBT in your wallet (Sparrow / Electrum /
-Bitcoin Core) and broadcast it. The script prints the expected txid —
-check it matches after broadcast.
-The script refuses to fund if a swap is already in progress (one lot,
-one taker — first funded HTLC wins).
+If you need help, use the relevant lot thread: [lot #2](https://github.com/Holedozer1229/excalibur-chain/issues/2), [lot #3](https://github.com/Holedozer1229/excalibur-chain/issues/3), or [lot #4](https://github.com/Holedozer1229/excalibur-chain/issues/4). Do not share your wallet recovery phrase, private keys, delivery key, or decrypted claim seed.
 
-Then post your witness script hex (the script prints it) as a comment
-on the lot's GitHub issue (#2 for the 1,000 EXCAL lot, #3 for 1 EXCAL,
-#4 for the pilot lot), next to your
-funding txid, so anyone can verify your HTLC. That is a public record,
-not a message to anyone.
-
-**2. The claim seed is delivered to you, encrypted.**
+### Check for your encrypted claim seed
 The swap watcher sees the 1,000-sat signal and verifies your HTLC
 before delivering anything: the posted witness script must hash to the
 funded P2WSH output, the funding transaction must be confirmed (6+
@@ -95,51 +48,33 @@ seed **encrypted to your delivery pubkey** in
 `decrypt_seed.py`). The raw seed is never published — that is what stops
 anyone front-running your claim after the secret appears.
 
-**3. Lux claims your BTC — the secret appears on-chain.**
+### Check whether the maker claimed your BTC
 Lux spends your HTLC with the secret + his miner key. The secret is
 then public in his claim transaction's witness (read it on
 mempool.space). If Lux never claims, refund your BTC after your HTLC
 timeout (your refund pubkey, `refund_tx_template` in `btc_htlc.py`).
 
-**4. Claim the 1,000 EXCAL.**
+### Claim EXCAL for the lot you already funded
 ```
 python3 decrypt_seed.py --ciphertext claim-seeds/1k-<funding_txid>.json \
     --delivery-key delivery_key.txt
-python3 taker_claim.py --secret <secret from step 3> \
+python3 taker_claim.py --secret <secret revealed by the maker’s BTC claim> \
     --claim-seed <from decrypt_seed.py> \
-    --destination <your EXCAL LEGACY address, starting with 1...> [--lot 1excal]
+    --destination <your EXCAL LEGACY address, starting with 1...> [--lot 1k|1excal|pilot001]
 ```
 **Your EXCAL destination must be a legacy address (1...).** The fork
 accepts only its own opcode-free locks as outputs — a bc1q address is
 not valid on the fork, and the script refuses it rather than building
 an invalid claim. Use the legacy address for your key (same hash160 as
 a Bitcoin legacy address).
-`taker_claim.py` verifies the claim locally and refuses to print the hex
-unless it validates. Post the signed hex as a comment on the lot's
-GitHub issue (#2 for the 1,000 EXCAL lot, #3 for 1 EXCAL, #4 for the
-pilot lot) — the fork node broadcasts it
-and mines it into the next block. The EXCAL then lands at your
-destination address (minus a 10,000-sword fee).
+`taker_claim.py` verifies the claim locally before printing the signed transaction. See your lot's support thread for the submission route. A signed claim is not a confirmation; check the fork for the resulting transaction.
 
-## Safety notes (read before funding)
-
-- **Verify the EXCAL lock first.** Do not fund until you have confirmed
-  the funding tx is in a fork block with the lot's EXCAL to the lock
-  above. The lock, the secret hash, and the roots are all public.
-- **One lot, one taker.** The secret is the same for everyone. The first
-  funded HTLC is the one Lux claims. If a funding already exists, do
-  not fund — your BTC would sit locked for 144 blocks and refund.
-- **Claim promptly.** After the secret appears, claim the EXCAL right
-  away. If you never claim, the EXCAL stays locked until fork height
-  62898, when Lux can refund it — and your BTC is already gone.
-- **Keep `delivery_key.txt` safe.** Lose it and you cannot decrypt the
-  claim seed; without the seed you cannot claim the EXCAL.
-- **The claim seed is never published raw.** Anyone telling you to send
-  them the seed, or offering a different seed, is not part of this swap.
+- **Claim promptly if eligible.** The applicable EXCAL timeout is the one for your lot above, not a shared deadline.
+- **Keep `delivery_key.txt` private.** It is needed to decrypt the claim seed. Do not accept substitute seeds offered by others.
 
 ## Files
 
-- `taker_htlc.py` — build your unsigned BTC HTLC funding PSBT (any amount).
+- `taker_htlc.py` — legacy funding builder retained in the source; do not use it for these paused lots.
 - `decrypt_seed.py` — decrypt the published claim seed (needs `pip install cryptography`).
 - `taker_claim.py` — build + sign the EXCAL claim (needs the excalibur-chain repo modules).
 - `deliver_seed.py` — Lux-side watcher: verify funding, publish the encrypted seed.
