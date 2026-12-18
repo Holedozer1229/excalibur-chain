@@ -6,6 +6,10 @@
 
 The fork's block 0 references **Bitcoin block 968,698**. Full-history verification is available, but requires `chain.jsonl`, which is not included in a fresh Git checkout; see the lab guide for that limitation and the verifier's trust boundaries.
 
+The implementation-pinned [fork consensus specification](docs/CONSENSUS_SPEC.md)
+records the validator's lock, DAA, AuxPoW, UTXO-snapshot, and reorganization
+rules. It is not an independent audit or a proof of global canonicality.
+
 > Aetherion is a proof, not a promise. Glass box, not black box. Auditable AI.
 
 **Historical verification snapshot, 2026-11-14:** fork tip **47,301**; the reference verifier reported 47,302 headers and a passing result in 144.4 s. This is not current node telemetry or a global canonicality proof. Bitcoin tip 975,843 at that snapshot.
@@ -17,10 +21,6 @@ The fork's block 0 references **Bitcoin block 968,698**. Full-history verificati
 > [Nostr](https://primal.net/p/npub17mnpcfdwfxh9ld2z4629jpne57pshdmlnfx03xwlam5j84nywhcqapnt6d)
 
 ## What EXCAL is
-
-The implementation-pinned [fork consensus specification](docs/CONSENSUS_SPEC.md)
-records the validator's lock, DAA, AuxPoW, UTXO-snapshot, and reorganization
-rules. It is not an independent audit or a proof of global canonicality.
 
 EXCAL is a Bitcoin hard fork — same proof-of-work, same 21-million-coin shape (50 EXCAL subsidy, halving every 210,000 blocks, 60-second spacing) — with the locking system rebuilt from scratch. Bitcoin's script opcodes are gone. In their place: fixed-format locks. Trifold spends are hash-only in the implementation; that fact alone does not establish quantum security or a smaller consensus attack surface.
 
@@ -71,6 +71,14 @@ The lots use QHTLC with Trifold witnesses, not ECDSA. This is an experimental, u
 - **Light ledger** (`lightledger.py`, `light-ledger/`): the fork's UTXO set as a snapshot committed by two sorted-Merkle roots (overlay + spent tombstones), with Trifold-signed checkpoints and a URUU bond on zkSync Era (1,000 URUU, 24 h fraud window). A real-chain test passed at tip 44,523 (44,414 overlay entries, 2,226,150 EXCAL; tamper test rejected; omission fraud proof proven against a tampered checkpoint, correctly failing against an honest one). The anchor and swap contracts compile clean. **Not deployed** — deployment needs the deployer key and ETH gas. Trust model, stated plainly: no trust in the auditor's key; what remains is zkSync consensus + contract code + at least one honest watcher in the window + the fraud verifier. Full replay is the only trust-free path.
 
 - **Bitcoin solo mining** (ONE SHOT): one Bitcoin block template, one full sweep of all 4.29 billion nonces. If a hash lands below target, **3.125 BTC** goes to `bc1qnfd75mezay3xwqvxwv32z7sh248mwf6de67ce7`. The solo miner (v11) is live at ~3.87M H/s, 13.59B hashes this run, best 39 bits, 0 blocks — in pool mode while the local Bitcoin node re-syncs. Watch it live: [oneshot.html](https://holedozer1229.github.io/excalibur-chain/oneshot.html).
+
+**Fork UTXO and reorg caveat:** the Bitcoin block-968,698 snapshot files are absent
+from this checkout, so the node currently builds its UTXO state from EXCAL fork
+blocks only; this does not demonstrate a Bitcoin-balance mirror. Snapshot
+activation is configured from local files and its coinbase hash commitment
+does not prove snapshot correctness. The 100-block deep-reorg guard is also
+node-local policy with a wall-clock stale-tip exception, not deterministic
+consensus. Details and limits are in the [consensus specification](docs/CONSENSUS_SPEC.md).
 
 ## Run a public SkyNet node
 
@@ -241,13 +249,5 @@ dotnet run --project skynet-p2p.cs  # .NET P2P node
 ```
 
 ## Honest scope
-
-**Fork UTXO and reorg caveat:** the Bitcoin block-968,698 snapshot files are
-absent from this checkout, so the node currently builds its UTXO state from
-EXCAL fork blocks only; this does not demonstrate a Bitcoin-balance mirror.
-Snapshot activation is configured from local files and its coinbase hash
-commitment does not prove snapshot correctness. The 100-block deep-reorg guard
-is node-local policy with a wall-clock stale-tip exception, not deterministic
-consensus. Details are in the [consensus specification](docs/CONSENSUS_SPEC.md).
 
 EXCAL has no market and no price; this repo claims neither, and no return is promised. Trifold's security is hash-only — the novelty is the arrangement (ternary Merkle tree, pattern-fold key schedule), not a new hardness assumption, and it is unreviewed. The bridge design in `genealogy-bridge-spec.md` is a specification with a working reference verifier, not a deployed bridge. The light ledger is optimistic (trust-minimized), not trust-free. Phase Omega's countersigning is currently silent (see above). What is claimed is exactly what the verifier checks.
