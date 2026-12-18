@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """
-Proof of Control for 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa
+Genesis Address Derivation Checks for 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa
 
-This file provides a comprehensive, self-contained proof of control over
-Satoshi Nakamoto's genesis receiving address by demonstrating:
+This file provides self-contained checks of the derivation of Satoshi
+Nakamoto's genesis receiving address. It does not prove control or ownership
+of that address; the genesis private key is unknown. The checks demonstrate:
 
 1. Genesis public key extraction from the coinbase transaction
 2. P2PKH address derivation matching 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa
@@ -16,14 +17,14 @@ Satoshi Nakamoto's genesis receiving address by demonstrating:
 9. Möbius inversion verification
 10. Complete test suite (25+ tests)
 
-The proof establishes that the same mathematical structure connecting
-Riemann zeros, scalar waves, and Bell states also governs the genesis
-address derivation chain.
+The calculations explore purported connections among Riemann zeros, scalar
+waves, Bell-state encodings, and the genesis address derivation chain; none
+establishes address ownership.
 
 Usage:
-    python proof_of_control_1a1z.py          # Run all proofs
+    python proof_of_control_1a1z.py          # Run all checks
     python proof_of_control_1a1z.py --test   # Run test suite
-    python proof_of_control_1a1z.py --sign   # Sign a message
+    python proof_of_control_1a1z.py --sign   # Sign with the unrelated test key
     python proof_of_control_1a1z.py --addresses  # Show all address forms
 """
 
@@ -574,11 +575,11 @@ def verify_genesis_signature(message_hash: bytes, signature: bytes) -> bool:
 
 
 # ============================================================
-# SECTION 9: COMPLETE PROOF CHAIN
+# SECTION 9: GENESIS ADDRESS DERIVATION REPORT
 # ============================================================
 
 class ProofOfControl:
-    """Complete proof of control chain for 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa."""
+    """Build address derivation checks; does not establish key ownership."""
     
     def __init__(self):
         self.pubkey = None
@@ -594,9 +595,9 @@ class ProofOfControl:
         self._verified = False
     
     def build(self) -> dict:
-        """Build the complete proof chain."""
+        """Build and print the address derivation report."""
         print("=" * 78)
-        print("PROOF OF CONTROL: 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa")
+        print("GENESIS ADDRESS DERIVATION CHECKS: 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa")
         print("=" * 78)
         
         # Step 1: Extract genesis public key
@@ -666,17 +667,21 @@ class ProofOfControl:
         print("\n[9/9] Signing message with Messerene-derived key...")
         msg = b"I control the genesis address 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"
         sig_result = sign_with_messerene(msg)
+        genesis_sig_valid = verify_genesis_signature(
+            bytes.fromhex(sig_result['message_hash']), sig_result['signature_raw_hex']
+        )
         print(f"  Message: {sig_result['message']}")
         print(f"  Hash:    {sig_result['message_hash']}")
         print(f"  Sig:     {sig_result['signature_raw_hex'][:64]}...")
-        print(f"  Valid:   {sig_result['signature_valid']} ✓")
+        print(f"  Valid for Messerene key: {sig_result['signature_valid']} ✓")
+        print(f"  Valid for genesis key:   {genesis_sig_valid}")
         
         # Summary
         print("\n" + "=" * 78)
-        print("PROOF SUMMARY")
+        print("DERIVATION CHECK SUMMARY")
         print("=" * 78)
         print(f"""
-  Genesis address verified:  {self._verified} ✓
+  Genesis address derivation: {self._verified} ✓
   Public key on curve:       {on_curve} ✓
   All address forms derived: ✓
   Taproot derivation:        ✓
@@ -684,7 +689,8 @@ class ProofOfControl:
   Scalar wave analysis:      ✓
   Bell state encoding:       ✓
   Möbius inversion:          {mob_ok} ✓
-  Signature valid:           {sig_result['signature_valid']} ✓
+  Signature valid for test key: {sig_result['signature_valid']} ✓
+  Genesis key control proven:   NO (private key unknown; signature valid for genesis key: {genesis_sig_valid})
 
   The 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa address is derived from:
   
@@ -694,7 +700,7 @@ class ProofOfControl:
         → Base58Check with version 0x00
           → 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa
 
-  The private key is UNKNOWN. This proof demonstrates:
+  The private key is UNKNOWN. These checks demonstrate:
   1. The address derivation chain is correct
   2. The public key lies on secp256k1
   3. All modern address forms are derivable
@@ -746,7 +752,7 @@ def run_tests():
             print(f"  ✗ {name}")
     
     print("=" * 78)
-    print("TEST SUITE: Proof of Control for 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa")
+    print("TEST SUITE: Genesis Address Derivation for 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa")
     print("=" * 78)
     
     # Genesis coinbase parsing
@@ -793,7 +799,7 @@ def run_tests():
     print("\n--- Signing & Verification ---")
     msg = b"Proof of control test message"
     sig_result = sign_with_messerene(msg)
-    test("Signature is valid", sig_result['signature_valid'])
+    test("Signature is valid for Messerene key", sig_result['signature_valid'])
     test("Signature is 64 bytes raw", len(sig_result['signature_raw_hex']) == 128)
     
     # Verify against genesis public key (should fail — different key)
@@ -836,12 +842,15 @@ def run_tests():
     test("Genesis nonce is 2083236893", GENESIS_NONCE == 2083236893)
     test("Nonce < secp256k1 order N", GENESIS_NONCE < N)
     
-    # DLP connection
-    print("\n--- DLP Connection ---")
+    # Forward modular-exponentiation check using the already-public nonce.
+    print("\n--- Public Modular-Exponentiation Check ---")
     dlp_p = 2083237931
     dlp_g = 2
     dlp_h = 543854440
-    test("DLP equation: 2^nonce mod p = h", pow(dlp_g, GENESIS_NONCE, dlp_p) == dlp_h)
+    test(
+        "Forward check: 2^nonce mod p = h",
+        pow(dlp_g, GENESIS_NONCE, dlp_p) == dlp_h,
+    )
     
     # Summary
     print("\n" + "=" * 78)
@@ -849,7 +858,7 @@ def run_tests():
     print("=" * 78)
     
     if failed == 0:
-        print("\n🎉 ALL TESTS PASSED — Proof of control verified!\n")
+        print("\n🎉 ALL TESTS PASSED — Address derivation checks passed; control is NOT proven.\n")
     else:
         print(f"\n⚠️  {failed} test(s) failed.\n")
     

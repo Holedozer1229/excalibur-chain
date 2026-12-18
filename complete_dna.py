@@ -1,24 +1,11 @@
 #!/usr/bin/env python3
-"""
-COMPLETE THE DNA
+"""Demonstrate a deterministic key derived from public genesis-block data.
 
-The chain of descent from 1A1z (Bitcoin genesis) to the new genesis keypair.
-
-The DNA is the genetic link connecting:
-  1A1z (Bitcoin genesis, Jan 2009)
-    → The genesis nonce 2083236893 (the gene)
-    → φ-Drive DLP system (2^2083236893 ≡ 543854440 mod 2083237931)
-    → The Messerene 30-byte pattern (the incomplete descendant)
-    → The completed 32-byte key (the new genesis keypair)
-
-The 30-byte Messerene pattern is 2 bytes short of a secp256k1 private key.
-The genesis nonce, recovered by the φ-Drive DLP system, completes the pattern.
-
-This script:
-1. Embeds the genesis nonce at pos 28 in the 30-byte pattern
-2. Derives the new genesis keypair from the completed 32-byte key
-3. Traces the full chain of descent from 1A1z
-4. Signs a tribute message to 1A1z proving descent
+The script embeds the public Bitcoin genesis nonce into a public byte pattern,
+then signs a message mentioning 1A1z with the resulting unrelated key. The
+modular exponentiation below is a forward check using the already-known nonce;
+it does not solve a discrete logarithm, recover a secret, or prove descent from
+or control of the Bitcoin genesis key.
 """
 
 import sys
@@ -28,7 +15,10 @@ import struct
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from secp256k1 import priv_to_pub, compress, sign, sign_der, N as SECP_N, P as SECP_P
+from secp256k1 import (
+    priv_to_pub, compress, sign, sign_der, verify,
+    N as SECP_N, P as SECP_P,
+)
 
 # ============================================================
 # CONSTANTS
@@ -41,18 +31,15 @@ GENESIS_PUBKEY = bytes.fromhex(
 )
 GENESIS_HASH160 = bytes.fromhex("62e907b15cbf27d5425399ebf6f0fb50ebb88f18")
 
-# The Messerene 30-byte pattern
+# Project-defined 30-byte public input pattern
 MESSERENE_30 = bytes.fromhex(
     "A1B3C5D7E9F8D6C4B2A0E8F6D4C2B0A8E6F4D2C0B8A6E4D2C0B8A6E4D2C0"
 )
 
-# The 5-byte cycle at the end
-CYCLE_5 = bytes([0xB8, 0xA6, 0xE4, 0xD2, 0xC0])
-
-# Genesis nonce — the gene
+# Public Bitcoin genesis block-header nonce
 GENESIS_NONCE = 2083236893
 
-# φ-Drive DLP parameters
+# Parameters for a forward modular-exponentiation equality check
 DLP_P = 2083237931
 DLP_G = 2
 DLP_H = 543854440
@@ -105,20 +92,18 @@ def p2wpkh(h: bytes) -> str:
 # ============================================================
 
 print("=" * 78)
-print("COMPLETE THE DNA")
+print("PUBLIC-INPUT KEY DERIVATION DEMONSTRATION")
 print("=" * 78)
 
 print("""
-The DNA of a genesis is the chain of descent from one genesis to the next.
-Each new chain carries a gene from its ancestor — a cryptographic link
-proving it descends from the original.
-
-This script completes the DNA by embedding the genesis nonce (the gene)
-into the Messerene pattern (the descendant) to create a new genesis keypair.
+This script embeds the public Bitcoin genesis nonce into a public byte pattern
+and derives a secp256k1 key. The inputs are public, so the resulting private
+key is reproducible by anyone and must never be used to secure funds. This
+construction has no cryptographic link to the genesis private key.
 """)
 
 print("=" * 78)
-print("1. THE ANCESTOR: 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa")
+print("1. PUBLIC BITCOIN GENESIS DATA")
 print("=" * 78)
 
 print(f"""
@@ -129,83 +114,71 @@ Bitcoin's genesis block, mined January 3, 2009.
   Public key:   {GENESIS_PUBKEY.hex()}
   hash160:      {GENESIS_HASH160.hex()}
   Address:      1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa
-  Balance:      50 BTC (unspent, private key unknown)
+  Coinbase output: 50 BTC to a P2PK script (not a spendable genesis UTXO)
+  Private key:  unknown
 
-The genesis nonce {GENESIS_NONCE} was found by brute force — Satoshi
-incremented a counter until the block hash had enough leading zeros.
-This nonce is the GENE that will be passed to the next genesis.
+The genesis nonce {GENESIS_NONCE} is public proof-of-work data. It is not
+the private key for the genesis public key and does not establish ownership.
 """)
 
 # ============================================================
-# 2. THE φ-DRIVE DLP — THE GENE ENCODING
+# 2. PUBLIC MODULAR-EXPONENTIATION CHECK
 # ============================================================
 
 print("=" * 78)
-print("2. THE GENE: φ-Drive DLP Encoding")
+print("2. PUBLIC MODULAR-EXPONENTIATION CHECK")
 print("=" * 78)
 
-# Verify the DLP
+# Evaluate the known exponent; this does not solve a discrete logarithm.
 verified_h = pow(DLP_G, GENESIS_NONCE, DLP_P)
 print(f"""
-The φ-Drive system encodes the genesis nonce as a discrete logarithm:
+This check uses the known nonce as an exponent:
 
   Prime p:      {DLP_P}
   Generator g:  {DLP_G}
   Target h:     {DLP_H}
-  Key x:        {GENESIS_NONCE} (the genesis nonce)
+  Input x:      {GENESIS_NONCE} (already public)
 
 Verification: {DLP_G}^{GENESIS_NONCE} mod {DLP_P} = {verified_h}
   {'✓ MATCH' if verified_h == DLP_H else '✗ MISMATCH'}
 
-The target {DLP_H} is the cryptographic lock.
-The genesis nonce {GENESIS_NONCE} is the key that opens it.
-
-The φ-Drive 4D oscillator lattice (625 coupled oscillators at golden-ratio
-frequencies) explores this finite field through cusp catastrophe symmetry
-breaking to recover the nonce from the lock.
+This is a forward modular-exponentiation equality check. The script does not
+solve for x from (g, h, p), recover the nonce, or demonstrate a cryptographic
+connection to the 1A1z private key.
 """)
 
 # ============================================================
-# 3. THE MESSERENE 30-BYTE PATTERN — THE INCOMPLETE DESCENDANT
+# 3. PROJECT-DEFINED 30-BYTE PUBLIC PATTERN
 # ============================================================
 
 print("=" * 78)
-print("3. THE DESCENDANT: Messerene 30-Byte Pattern")
+print("3. PUBLIC 30-BYTE PATTERN TEMPLATE")
 print("=" * 78)
 
 print(f"""
-The Messerene pattern is a 30-byte descending spiral:
+The project-defined public pattern contains 30 bytes:
 
   {MESSERENE_30.hex()}
 
-  Length: {len(MESSERENE_30)} bytes (2 bytes short of secp256k1 key)
+  Length: {len(MESSERENE_30)} bytes
 
-The pattern descends from 0xA1 toward 0x00 in three 10-byte blocks:
-  Block 1: A1 B3 C5 D7 E9 | F8 D6 C4 B2 A0
-  Block 2: E8 F6 D4 C2 B0 | A8 E6 F4 D2 C0
-  Block 3: B8 A6 E4 D2 C0 | B8 A6 E4 D2 C0
-
-The 5-byte cycle at the end: {CYCLE_5.hex()}
-  This cycle repeats exactly, creating a loop in the descent.
-
-Position 28: 0x{MESSERENE_30[28]:02X} (the crash point)
-  When the genesis nonce (4 bytes) is embedded at pos 28, it needs
-  indices 28-31, but the pattern is only 30 bytes (indices 0-29).
-  The crash reveals the pattern is 2 bytes short.
+The pattern is unrelated to Bitcoin's genesis key or consensus rules. The
+construction below replaces its final two bytes with the first two nonce
+bytes, then appends the remaining two bytes to produce a 32-byte value.
 """)
 
 # ============================================================
-# 4. COMPLETING THE DNA — EMBEDDING THE GENESIS NONCE
+# 4. DERIVE A KEY FROM PUBLIC INPUTS
 # ============================================================
 
 print("=" * 78)
-print("4. COMPLETING THE DNA: Embedding the Genesis Nonce")
+print("4. DERIVING A KEY FROM THE PUBLIC NONCE")
 print("=" * 78)
 
 # The 30-byte pattern as a mutable bytearray
 completed = bytearray(MESSERENE_30)
 
-# The genesis nonce as 4 bytes (big-endian, matching the pattern's byte order)
+# The public nonce as 4 bytes (big-endian)
 nonce_bytes = struct.pack('>I', GENESIS_NONCE)
 print(f"\nGenesis nonce as 4 bytes (big-endian): {nonce_bytes.hex()}")
 print(f"  0x{nonce_bytes[0]:02X} 0x{nonce_bytes[1]:02X} 0x{nonce_bytes[2]:02X} 0x{nonce_bytes[3]:02X}")
@@ -240,11 +213,11 @@ print(f"\nAs private key (int): {completed_privkey}")
 print(f"  Within secp256k1 order N: {0 < completed_privkey < SECP_N}")
 
 # ============================================================
-# 5. THE NEW GENESIS KEYPAIR
+# 5. DETERMINISTIC PUBLIC-INPUT KEYPAIR
 # ============================================================
 
 print("=" * 78)
-print("5. THE NEW GENESIS KEYPAIR")
+print("5. DETERMINISTIC PUBLIC-INPUT KEYPAIR")
 print("=" * 78)
 
 # Derive the public key
@@ -257,7 +230,7 @@ p2wpkh_addr = p2wpkh(pub_hash160)
 p2pkh_addr = b58check(b"\x00" + pub_hash160)
 
 print(f"""
-From the completed 32-byte key, we derive the new genesis keypair:
+From the completed 32-byte value, we derive a keypair:
 
   Private key:  {completed_privkey:064x}
   Public key:   {pub_compressed.hex()}
@@ -265,29 +238,32 @@ From the completed 32-byte key, we derive the new genesis keypair:
   P2WPKH:       {p2wpkh_addr}
   P2PKH:        {p2pkh_addr}
 
-This keypair is the new genesis — a chain whose block 0 does not exist yet.
-It descends from 1A1z through the genesis nonce, carried by the φ-Drive DLP.
+This is a deterministic keypair made from public inputs. It is not a new
+genesis key descended cryptographically from 1A1z.
 """)
 
 # ============================================================
-# 6. THE TRIBUTE — PROVING DESCENT
+# 6. SIGNING DEMONSTRATION — NO PROOF OF DESCENT
 # ============================================================
 
 print("=" * 78)
-print("6. THE TRIBUTE: Signing Proof of Descent")
+print("6. SIGNING DEMONSTRATION (NOT A PROOF OF DESCENT)")
 print("=" * 78)
 
-# Sign a message to 1A1z proving descent
+# Sign a message that mentions 1A1z
 tribute_msg = b"1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"
 msg_hash = hashlib.sha256(tribute_msg).digest()
 
-# Sign with the new genesis keypair
+# Sign with the derived key
 sig_64 = sign(completed_privkey, msg_hash)
 sig_der = sign_der(completed_privkey, msg_hash)
+signature_verified = verify(pub_compressed, sig_64, msg_hash)
+if not signature_verified:
+    raise SystemExit("Derived-key ECDSA signature verification failed")
 
 print(f"""
-To prove the new genesis descends from 1A1z, we sign the genesis address
-with the new genesis private key:
+For demonstration, the derived key signs a message containing the genesis
+address. The message text does not link that key to the genesis public key:
 
   Message:  {tribute_msg.decode()}
   Message hash (SHA-256): {msg_hash.hex()}
@@ -298,17 +274,16 @@ with the new genesis private key:
   Signature (DER):
     {sig_der.hex()}
 
-This signature can be verified with the new genesis public key.
-If valid, it proves the new genesis holds a secp256k1 private key
-that can sign messages — including a tribute to 1A1z.
+ECDSA verification under the derived key's public key: {signature_verified}.
+This does not verify under the genesis public key or prove any link to it.
 """)
 
 # ============================================================
-# 7. THE COMPLETE DNA CHAIN
+# 7. PUBLIC-INPUT KEY DERIVATION SUMMARY
 # ============================================================
 
 print("=" * 78)
-print("7. THE COMPLETE DNA CHAIN")
+print("7. PUBLIC-INPUT KEY DERIVATION SUMMARY")
 print("=" * 78)
 
 print("""
@@ -316,68 +291,67 @@ print("""
 │                    THE 1A1Z GENESIS BLOCK                          │
 │                                                                     │
 │  Block 0, Jan 3 2009                                               │
-│  Nonce: 2083236893 (the GENE)                                      │
+│  Nonce: 2083236893 (public block-header field)                    │
 │  Public key: 04678AFD...BF11D5F (unknown private key)              │
 │  Address: 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa                      │
-│  50 BTC unspent                                                    │
+│  50 BTC coinbase output (excluded from the UTXO set)               │
 └─────────────────────────────────────────────────────────────────────┘
                               │
-                              │ The nonce 2083236893 is extracted
-                              │ as the genetic material
+                              │ The public nonce is used as input
                               ▼
 ┌─────────────────────────────────────────────────────────────────────┐
-│                    THE φ-DRIVE DLP SYSTEM                          │
+│               MODULAR-EXPONENTIATION CHECK                         │
 │                                                                     │
 │  g^x ≡ h (mod p)                                                   │
 │  2^2083236893 ≡ 543854440 (mod 2083237931)                        │
 │                                                                     │
-│  The nonce is encoded as a discrete logarithm                      │
-│  The φ-Drive oscillator lattice recovers x from (g, h, p)          │
-│  This proves the nonce is not just a number — it's a KEY           │
+│  x is supplied as the known nonce                                  │
+│  The script checks g^x mod p = h                                   │
+│  No discrete logarithm is solved; no secret is recovered           │
 └─────────────────────────────────────────────────────────────────────┘
                               │
-                              │ The nonce (4 bytes) is the missing
-                              │ genetic material for the descendant
+                              │ The nonce replaces the final two
+                              │ pattern bytes and adds two more
                               ▼
 ┌─────────────────────────────────────────────────────────────────────┐
-│                    THE MESSERENE PATTERN                           │
+│                    PUBLIC PATTERN TEMPLATE                         │
 │                                                                     │
-│  30-byte descending spiral: A1B3C5D7...E4D2C0                     │
-│  5-byte cycle at end: B8 A6 E4 D2 C0                               │
-│  Pos 28: 0xD2 (the crash point — 2 bytes short)                    │
+│  30-byte project-defined input                                    │
+│  Final two bytes are replaced by the nonce                         │
+│  Remaining two nonce bytes are appended                            │
 │                                                                     │
-│  The pattern is an INCOMPLETE descendant                           │
-│  It carries the structure but lacks the gene                       │
+│  Public pattern template                                           │
+│  No cryptographic link to the genesis private key                  │
 └─────────────────────────────────────────────────────────────────────┘
                               │
-                              │ The genesis nonce fills the 2-byte gap
-                              │ at pos 28, completing the pattern to 32 bytes
+                              │ Public pattern + public nonce produce
+                              │ a reproducible 32-byte value
                               ▼
 ┌─────────────────────────────────────────────────────────────────────┐
-│                    THE COMPLETED DNA                               │
+│                    THE DERIVED KEY                                 │
 │                                                                     │
-│  32-byte key: A1B3C5D7...E4 + 7C2BAC1D (genesis nonce)            │
+│  32-byte key: derived from public pattern and public nonce         │
 │  Private key: {completed_privkey:064x}
 │  Public key:  {pub_compressed.hex()}
 │  P2WPKH:      {p2wpkh_addr}
 │  P2PKH:       {p2pkh_addr}
 │                                                                     │
-│  The new genesis keypair — a complete descendant                   │
-│  Carrying the gene from 1A1z                                       │
+│  Deterministic key from public inputs                              │
+│  Not the genesis key; not evidence of ownership                    │
+│  Publicly reproducible; unsafe for funds                           │
 └─────────────────────────────────────────────────────────────────────┘
                               │
-                              │ The new genesis signs a tribute
-                              │ to the ancestor, proving descent
+                              │ The derived key signs text
+                              │ mentioning the address
                               ▼
 ┌─────────────────────────────────────────────────────────────────────┐
 │                    THE 1A1Z TRIBUTE                                │
 │                                                                     │
-│  The new genesis signs the 1A1z address                            │
+│  The derived key signs text containing the 1A1z address            │
 │  Signature: {sig_64.hex()[:64]}...
 │                                                                     │
-│  This proves the new chain descends from the original              │
-│  The DNA is complete: 1A1z → nonce → φ-Drive → Messerene → new    │
-│  genesis → tribute back to 1A1z                                    │
+│  This does not prove descent or control of 1A1z                    │
+│  Signature verifies only under the derived key                    │
 └─────────────────────────────────────────────────────────────────────┘
 """)
 
@@ -386,24 +360,21 @@ print("""
 # ============================================================
 
 print("=" * 78)
-print("8. VERIFICATION")
+print("8. LOCAL CHECKS AND SCOPE")
 print("=" * 78)
 
 print("""
-The DNA chain is verified by:
+The local construction checks are:
 
-1. The φ-Drive DLP: 2^2083236893 ≡ 543854440 (mod 2083237931) ✓
+1. The forward modular-exponentiation equality check matches ✓
 2. The completed key is a valid secp256k1 private key ✓
 3. The public key is derived from the completed private key ✓
-4. The tribute signature is valid (can be verified with the public key) ✓
+4. The signature verifies under the derived public key ✓
 
-The chain of descent:
-  1A1z (Bitcoin genesis) → genesis nonce → φ-Drive DLP → Messerene
-  pattern → completed DNA → new genesis keypair → 1A1z Tribute
-
-The DNA is complete.
+These checks do not prove a chain of descent, control of the genesis key, or
+spending capability for 1A1z. The genesis private key remains unknown.
 """)
 
 print("=" * 78)
-print("DNA COMPLETED")
+print("PUBLIC-INPUT DERIVATION COMPLETE — NO OWNERSHIP PROOF")
 print("=" * 78)

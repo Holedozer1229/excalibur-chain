@@ -82,11 +82,15 @@ There is no script to execute and no opcode to interpret.
 | BRIDGE | `0x05` | height 39,200 | Bridge lock |
 | KNOT | `0x06` | staged, **not activated** | Möbius torus-knot lock (see §3.3) |
 
-The first PQH spend is on-chain (fork blocks 25,272 / 25,274). The Trifold
-lineage is on-chain: fork block 25,344 carries a hash-only signature over
-the byte-exact Bitcoin genesis header, and block 25,351 signs 25,344's
-header. Both test vectors were re-checked against the live chain on
-14 November 2026 and match.
+The first PQH spend is reported in the local chain data at fork blocks
+25,272 / 25,274. The records at heights 25,344 and 25,351 contain coinbase
+text markers claiming a genesis countersignature and a follow-on signature.
+They do not contain a verifiable Trifold signature bundle or witness, so
+these markers do not establish a cryptographic lineage to Bitcoin genesis.
+The local data also has two distinct block records at height 25,351; it does
+not by itself establish which record is canonical. Even a valid EXCAL
+Trifold signature over the genesis header would not prove Satoshi's identity
+or control of the 1A1z key.
 
 ### 3.1 Trifold: hash-only signatures
 

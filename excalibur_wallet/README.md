@@ -7,7 +7,10 @@ separate, explicit, per-tx decision (`wallet broadcast --yes`).
 - **Keys:** BIP39-style 12/24-word mnemonic, AES-256-CTR + HMAC
   encrypted at rest (600,000-iteration PBKDF2). The mnemonic is shown
   once at creation and never again. Shamir's Secret Sharing (k-of-n)
-  seed backup via `wallet split` / `wallet restore --shares`.
+  seed backup via `wallet split` / `wallet restore --shares`. Restore
+  secrets are entered through a hidden prompt, not command-line arguments.
+  A valid BIP39 checksum detects some mistakes; it does not prove that
+  the phrase came from strong randomness. Do not use patterned phrases.
 - **Ledger:** RPC balance and UTXO listings require the node's complete,
   consensus-validated UTXO set. Sends use only that live view and refuse
   to sign when it is unavailable. The local `chain.jsonl` scan is an
@@ -60,8 +63,8 @@ command-line argument.
 
 ```
 wallet create [--words 12|24]        new encrypted wallet (mnemonic shown once)
-wallet restore --mnemonic '...'      restore from words
-wallet restore --shares S...         restore from k SSS shares
+wallet restore                       restore from words (hidden prompt)
+wallet restore --shares              restore from hidden SSS share input
 wallet address [--index N]           show a receive address
 wallet receive                       fresh receive address
 wallet info                          summary (kind, indices, PQH, Frostgate)
@@ -80,7 +83,7 @@ wallet htlc claim --utxo TXID:VOUT --dest LOCK --secret HEX [--fee N]
 wallet htlc refund --utxo TXID:VOUT --dest LOCK [--fee N]
 wallet qhtlc create --secret HEX --claim-root HEX --refund-root HEX --timeout H
 wallet qhtlc claim|refund --utxo TXID:VOUT --dest LOCK [--fee N]
-wallet pqh address                   Trifold-root PQH address
+wallet pqh address                   Trifold-root PQH and staged PQH2 locks
 wallet pqh spend --utxo TXID:VOUT --dest LOCK [--fee N] --yes
 wallet knot lock|spend ...           TEST-CHAIN ONLY (KNOT staged, not activated)
 ledger sync [--via rpc|local|p2p] [--wallet] [--peer HOST:PORT]
@@ -97,8 +100,11 @@ node status                          fork node RPC + P2P status
 ```
 
 Amounts: integer swords, or decimal EXCAL (`1.5` = 150,000,000 swords).
-Locks are hex: `00…` PKH, `ff` OPEN, `02…` PQH, `03…` HTLC, `04…`
-QHTLC, `05…` BRIDGE. `06…` KNOT is refused on the live fork.
+For `wallet restore --shares`, enter the required space-separated share
+hex strings at the hidden prompt. Do not put mnemonics or shares in
+command arguments; they can be retained in shell history or process lists.
+Locks are hex: `00…` PKH, `ff` OPEN, `02…` legacy PQH, `07…` PQH2,
+`03…` HTLC, `04…` QHTLC, `05…` BRIDGE. `06…` KNOT is staged.
 
 ## What each source means
 
@@ -124,6 +130,11 @@ QHTLC, `05…` BRIDGE. `06…` KNOT is refused on the live fork.
 - **KNOT (0x06) staged, not activated** (proposed height 100,000).
   The wallet refuses KNOT outputs on the live fork; `wallet knot`
   builds test-chain-only txs validated at height 100,000.
+- **PQH2 (0x07) staged, not active** (height 100,000). It commits to
+  the full SHA-256 digest of the Trifold root instead of legacy PQH's
+  160-bit HASH160 output. Do not fund PQH2 until all network nodes have
+  upgraded and activation is coordinated; existing PQH outputs remain
+  unchanged and spendable under their original rules.
 - **Snapshot coverage:** lightledger snapshots cover fork-created
   UTXOs only — the Bitcoin snapshot base (block 968698) is not built
   on this VM.

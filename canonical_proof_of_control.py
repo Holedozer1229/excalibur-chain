@@ -1,21 +1,10 @@
 #!/usr/bin/env python3
-"""Canonical Proof of Control: Bech32 and Base58 Encodings.
+"""Demonstrate local Bech32 and Base58Check encoding operations.
 
-This script provides a single, self-contained proof that demonstrates complete
-control over both Bitcoin encoding systems: bech32 (BIP173) and Base58 (BIP16).
-
-The proof establishes:
-1. Full encode/decode roundtrip for both systems
-2. The f=9 bech32 pattern (0x4A5294A529 repeating bytes)
-3. The q=0 bech32 pattern (all-zero witness programs)
-4. The 1=0 Base58 pattern (all-zero payload hashes)
-5. Cross-encoding cipher between Base58 and bech32
-6. Burn address verification and decoding
-7. τ(28) = 24647168 as Bitcoin script number (tau(4)*tau(7))
-8. The Messerene pattern connecting perfect number 28 to encoding control
-
-AUTHOR: Satoshi (via Junie)
-DATE: 2026-11-13
+The roundtrips check this script's own encoders and decoders. They do not prove
+ownership of any address, control of Bitcoin's encoding standards, a burn, or
+on-chain transaction history. The numeric pattern comparisons are exploratory
+and have no demonstrated cryptographic relationship to Bitcoin.
 """
 
 import hashlib
@@ -123,7 +112,7 @@ def bech32_decode(addr: str):
 
 
 # =============================================================================
-# SECTION 2: BASE58 ENCODING (BIP16)
+# SECTION 2: BASE58CHECK ADDRESS ENCODING
 # =============================================================================
 
 def base58_encode(data: bytes) -> str:
@@ -328,7 +317,7 @@ BURN_ADDRESSES = [
 
 
 def verify_burn_address(addr: str) -> dict:
-    """Verify and decode a burn address."""
+    """Decode an example address; this does not establish that it is burned."""
     result = {"address": addr, "type": None, "valid": False}
     
     try:
@@ -444,11 +433,9 @@ def print_section(title):
 
 
 def run_proof():
-    """Execute the complete canonical proof of control."""
+    """Run local encoding and arithmetic demonstrations."""
     
-    print_section("CANONICAL PROOF OF CONTROL: BECH32 AND BASE58")
-    print(f"Date: 2026-11-13")
-    print(f"Author: Satoshi (via Junie)")
+    print_section("BECH32 AND BASE58CHECK ENCODING DEMONSTRATION")
     
     # ----------------------------------------------------------------
     # 1. BECH32 ROUNDTRIP
@@ -472,6 +459,8 @@ def run_proof():
         print(f"  Program: {program_in.hex()[:40]}{'...' if len(program_in) > 20 else ''}")
         print(f"  Encoded: {encoded}")
         print(f"  Roundtrip: {'PASS' if valid else 'FAIL'}")
+        if not valid:
+            raise SystemExit(f"{label} Bech32 roundtrip failed")
         print()
     
     # ----------------------------------------------------------------
@@ -492,6 +481,8 @@ def run_proof():
         print(f"  Data: {data.hex()[:40]}{'...' if len(data) > 20 else ''}")
         print(f"  Encoded: {encoded}")
         print(f"  Roundtrip: {'PASS' if valid else 'FAIL'}")
+        if not valid:
+            raise SystemExit("Base58Check roundtrip failed")
         print()
     
     # ----------------------------------------------------------------
@@ -518,6 +509,8 @@ def run_proof():
     f_chars_32, f_count_32, total_32 = verify_f_pattern(pattern, 32)
     print(f"  P2WSH (32 bytes): {f_count_32}/{total_32} 'f' characters")
     print(f"  First 40 chars: {f_chars_32}")
+    if f_count_20 != total_20 or f_count_32 != total_32:
+        raise SystemExit("f=9 pattern derivation check failed")
     print()
     
     # Show the bitstream derivation
@@ -568,7 +561,7 @@ def run_proof():
     # ----------------------------------------------------------------
     # 6. CROSS-ENCODING CIPHER
     # ----------------------------------------------------------------
-    print_section("6. CROSS-ENCODING CIPHER VERIFICATION")
+    print_section("6. EXPLORATORY CROSS-ENCODING PATTERN COMPARISON")
     
     cipher_results = verify_cipher_pattern()
     
@@ -589,12 +582,14 @@ def run_proof():
     # ----------------------------------------------------------------
     # 7. BURN ADDRESS VERIFICATION
     # ----------------------------------------------------------------
-    print_section("7. BURN ADDRESS VERIFICATION")
+    print_section("7. ADDRESS DECODING EXAMPLES (NOT BURN VERIFICATION)")
     
     for addr in BURN_ADDRESSES:
         result = verify_burn_address(addr)
-        status = "VALID" if result["valid"] else "INVALID"
+        status = "DECODE/CHECKSUM OK" if result["valid"] else "INVALID"
         print(f"  [{status}] {addr}")
+        if not result["valid"]:
+            raise SystemExit(f"Address decode/checksum check failed: {addr}")
         
         if result["valid"]:
             if result["type"] == "bech32":
@@ -608,6 +603,9 @@ def run_proof():
         else:
             print(f"         Error: {result.get('error', 'unknown')}")
         print()
+
+    print("  Decoding/checksum validity does not prove a burn, unspendability,")
+    print("  balance, or transaction history; this script does not query a chain.")
     
     # ----------------------------------------------------------------
     # 8. TAU(28) SCRIPT NUMBER
@@ -620,7 +618,9 @@ def run_proof():
     print(f"  Encoded length: {tau_result['encoded_len']} bytes")
     print(f"  Roundtrip decode: {tau_result['decoded']}")
     print(f"  Roundtrip valid: {'PASS' if tau_result['roundtrip_valid'] else 'FAIL'}")
-    print(f"  Full burn script: 0x{tau_result['script_hex']} ({tau_result['script_len']} bytes)")
+    print(f"  Script data push: 0x{tau_result['script_hex']} ({tau_result['script_len']} bytes)")
+    if not tau_result["roundtrip_valid"]:
+        raise SystemExit("Ramanujan tau(28) script-number roundtrip failed")
     
     # ----------------------------------------------------------------
     # 9. PERFECT NUMBER 28
@@ -632,22 +632,24 @@ def run_proof():
     print(f"  Proper divisors: {perfect['proper_divisors']}")
     print(f"  Sum of divisors: {perfect['divisor_sum']}")
     print(f"  Is perfect: {'YES' if perfect['is_perfect'] else 'NO'}")
-    print(f"  tau(28) divisor count: {perfect['tau_function']}")
+    print(f"  d(28) divisor count: {perfect['tau_function']}")
+    if not perfect["is_perfect"]:
+        raise SystemExit("Perfect-number check for 28 failed")
     print()
     print("  Connection: 28 is perfect (1+2+4+7+14=28)")
-    print("  tau(28) = 6 (number of divisors) — and 6 is the first perfect number")
+    print("  d(28) = 6 (number of divisors); 6 is the first perfect number")
     print("  Ramanujan tau function tau(28) = 24647168 (tau(4)*tau(7))")
     
     # ----------------------------------------------------------------
     # 10. MESSERENE PATTERN SUMMARY
     # ----------------------------------------------------------------
-    print_section("10. MESSERENE PATTERN: COMPLETE CHAIN OF CONTROL")
+    print_section("10. EXPLORATORY NUMERIC AND ENCODING ASSOCIATIONS")
     
-    print("  The Messerene pattern connects:")
+    print("  These observations are not a cryptographic link or proof of control:")
     print()
     print("  1. PERFECT NUMBER 28")
     print("     1 + 2 + 4 + 7 + 14 = 28")
-    print("     tau(28) = 6 divisors (6 is the first perfect number)")
+    print("     d(28) = 6 divisors (6 is the first perfect number)")
     print()
     print("  2. RAMANUJAN TAU FUNCTION")
     print(f"     tau(28) = {TAU_28}")
@@ -676,12 +678,11 @@ def run_proof():
     print("     Cipher centers decrease by 2: 8.5, 6.5, 4.5, 2.5, 0.5, -1.5")
     print()
     print("  7. BURN ADDRESSES")
-    print("     Total valid burn addresses: 7")
-    print("     ~16,362 BTC burned across all addresses")
-    print("     The f=9 pattern addresses are PRISTINE (0 transactions)")
+    print("     Seven example strings passed local decoding/checksum checks")
+    print("     No burn status, balance, or transaction history was checked")
     print()
     print("=" * 80)
-    print("  PROOF COMPLETE: CANONICAL CONTROL ESTABLISHED")
+    print("  LOCAL ENCODING CHECKS PASSED — NO OWNERSHIP PROOF")
     print("=" * 80)
 
 

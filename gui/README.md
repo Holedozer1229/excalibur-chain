@@ -9,6 +9,7 @@ A React dashboard for chain health, peer activity, and Camelot Game API statisti
 - **Chain Status**: Real-time block height, hash, and difficulty
 - **Network Stats**: Peer count, latency, EREPR resonance bonds
 - **Chain Health**: Block height, difficulty, estimated hashrate, and node uptime
+- **Cold Start Progress**: Live progress through chain indexing, validation, and state rebuild
 - **Network Monitor**: Peer count, protocol version, and node capabilities
 - **Camelot Activity**: Events, registered items and players, and active webhooks
 - **Connection State**: Clear online, unavailable, and refresh status
@@ -78,6 +79,7 @@ The dashboard polls the following endpoints:
 | `getnetworkinfo` | RPC | Network status |
 | `getmetrics` | JSON-RPC on `9432` | Chain height, hash, difficulty, hashrate estimate, and uptime |
 | `getnetworkinfo` | JSON-RPC on `9432` | Peer count, protocol, and capabilities |
+| `getstartupstatus` | JSON-RPC on `9432` | Cold-start phase and measured progress until the node is ready |
 | `GET /api/game/stats` | Game API on `9436` | Camelot event, player, item, and webhook totals |
 
 ## Environment Variables

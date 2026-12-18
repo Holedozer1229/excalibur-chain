@@ -44,15 +44,11 @@ excalibur-chain/
 build-windows-installer.bat
 ```
 
-This script:
-1. Builds `AetherionEXCAL.exe` (main wallet)
-2. Builds `AetherionEXCAL-Beacon.exe` (SkyNet Beacon)
-3. Builds `AetherionEXCAL-StratumMiner.exe` (Stratum Miner)
-4. Builds `AetherionEXCAL-P2P.exe` (P2P Client)
-5. Creates the installer via Inno Setup
+This script builds all Windows release executables, including both `AetherionEXCAL.exe` and `EXCAL-Wallet.exe`, then creates the Inno Setup installer.
 
 ### Output
-- `installer\AetherionEXCAL-SkyNet-Full-3.1.2.exe`
+- `installer\AetherionEXCAL-SkyNet-Full-3.1.3.exe`
+- `installer\EXCAL-Wallet-3.1.3-x64.exe`
 
 ### Manual Build
 ```batch
@@ -85,7 +81,7 @@ This script:
 6. Builds the `.pkg` installer
 
 ### Output
-- `installer/AetherionEXCAL-SkyNet-Full-3.1.2.pkg`
+- `installer/AetherionEXCAL-SkyNet-Full-3.1.3.pkg`
 
 ### Manual Build
 ```bash
@@ -93,7 +89,7 @@ pyinstaller --clean --windowed --name "AetherionEXCAL" excal_wallet.py
 productbuild --distribution installer/distribution.xml \
     --resources installer \
     --package-path dist \
-    installer/AetherionEXCAL-SkyNet-Full-3.1.2.pkg
+    installer/AetherionEXCAL-SkyNet-Full-3.1.3.pkg
 ```
 
 ---
@@ -236,7 +232,7 @@ python kivy_wallet/main.py
 
 ## Version
 
-All platforms target version **3.1.2**.
+All platforms target version **3.1.3**.
 
 Update the version in these files when releasing:
 - `AetherionEXCAL-installer.iss` — `#define AppVersion`

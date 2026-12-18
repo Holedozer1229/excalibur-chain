@@ -1,34 +1,54 @@
-"""Verify the Dr. Time countersignature bundle."""
-import json, sys, os
+"""Verify the canonical Dr. Time countersignature bundle."""
+import os
+import sys
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from trifold_lockbox import verify
-from dr_time_overflow_countersignature import sig_from_json, HEADER_HEX, BAD_BLOCK_HASH
+from rebuild_dr_time_proof import (
+    BAD_BLOCK_HASH,
+    load_canonical_bundle,
+    double_sha256_hex,
+    sig_from_json,
+    validate_canonical_bundle,
+)
 
-bundle = json.load(open("dr-time-overflow-countersignature.json"))
-header = bytes.fromhex(HEADER_HEX)
-root = bytes.fromhex(bundle["trifold_root"])
-sig = sig_from_json(bundle["signature"])
 
-# Verify the signature
-valid = verify(root, header, sig)
-print("Signature verification:", "PASS" if valid else "FAIL")
+def main():
+    try:
+        bundle = load_canonical_bundle()
+        bundle_errors = validate_canonical_bundle(bundle)
+        header = bytes.fromhex(bundle["bad_block"]["header_hex"])
+        root = bytes.fromhex(bundle["trifold_root"])
+        sig = sig_from_json(bundle["signature"])
+        signature_valid = verify(root, header, sig)
+        header_valid = len(header) == 80 and double_sha256_hex(header) == BAD_BLOCK_HASH
 
-# Verify header hash
-import hashlib
-h = hashlib.sha256(hashlib.sha256(header).digest()).digest()
-computed = h[::-1].hex()
-print("Header hash match:", "PASS" if computed == BAD_BLOCK_HASH else "FAIL")
+        flipped = bytearray(header)
+        flipped[40] ^= 0x01
+        flip_valid = verify(root, bytes(flipped), sig)
+    except Exception as exc:
+        print(f"VERIFICATION FAILED: {exc}")
+        return 1
 
-# Test bit-flip resistance
-flipped = bytearray(header)
-flipped[40] ^= 0x01
-flip_valid = verify(root, bytes(flipped), sig)
-print("Bit-flip rejected:", "PASS" if not flip_valid else "FAIL")
+    checks = {
+        "Canonical bundle metadata": not bundle_errors,
+        "Signature verification": signature_valid,
+        "Header hash match": header_valid,
+        "Bit-flip rejected": not flip_valid,
+    }
+    for label, valid in checks.items():
+        print(f"{label}: {'PASS' if valid else 'FAIL'}")
+    for error in bundle_errors:
+        print(f"Bundle error: {error}")
 
-print()
-if valid and computed == BAD_BLOCK_HASH and not flip_valid:
-    print("All verifications passed. The countersignature is valid.")
-else:
-    print("VERIFICATION FAILED")
-    sys.exit(1)
+    if all(checks.values()):
+        print("\nAll verifications passed. The countersignature is valid.")
+        return 0
+
+    print("\nVERIFICATION FAILED")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

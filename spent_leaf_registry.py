@@ -11,6 +11,7 @@ Each record: {"root": "<hex>", "index": <int>, "txid": "<hex>|null",
 import json
 import os
 import sys
+import tempfile
 from file_locks import exclusive_file_lock, fsync_directory
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -128,6 +129,61 @@ class SpentLeafRegistry:
             self._refresh_locked()
             return {(bytes.fromhex(root), index)
                     for root, index in self._cache}
+
+    def replace_with(self, refs):
+        """Replace registry contents with the authoritative active-chain view."""
+        if not isinstance(refs, dict):
+            raise ValueError("spent-leaf references must be a mapping")
+
+        cache = {}
+        for key, reference in refs.items():
+            if not isinstance(key, tuple) or len(key) != 2:
+                raise ValueError("spent-leaf reference key must be (root, index)")
+            root, index = key
+            try:
+                root_bytes = bytes.fromhex(root) if isinstance(root, str) else b""
+            except ValueError as exc:
+                raise ValueError("spent-leaf root must be 32-byte hex") from exc
+            self._validate_pair(root_bytes, index)
+            if not isinstance(reference, dict):
+                raise ValueError("spent-leaf reference metadata must be an object")
+
+            txid = reference.get("txid")
+            height = reference.get("height")
+            if txid is not None:
+                try:
+                    txid_bytes = bytes.fromhex(txid) if isinstance(txid, str) else b""
+                except ValueError as exc:
+                    raise ValueError("spent-leaf txid must be 32-byte hex") from exc
+                if len(txid_bytes) != 32:
+                    raise ValueError("spent-leaf txid must be 32-byte hex")
+            if height is not None and (
+                    not isinstance(height, int) or isinstance(height, bool)
+                    or height < 0):
+                raise ValueError("spent-leaf height must be a non-negative integer")
+
+            root_hex = root_bytes.hex()
+            cache[(root_hex, index)] = {
+                "root": root_hex, "index": index,
+                "txid": txid, "height": height,
+            }
+
+        with exclusive_file_lock(self.path + ".lock"):
+            directory = os.path.dirname(self.path)
+            fd, temp_path = tempfile.mkstemp(
+                prefix=".spent-leaf-", suffix=".tmp", dir=directory)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    for key in sorted(cache):
+                        f.write(json.dumps(cache[key], sort_keys=True) + "\n")
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(temp_path, self.path)
+                fsync_directory(directory)
+                self._cache = cache
+            finally:
+                if os.path.exists(temp_path):
+                    os.unlink(temp_path)
 
     @staticmethod
     def _validate_pair(root, index):

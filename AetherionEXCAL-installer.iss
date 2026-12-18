@@ -2,7 +2,7 @@
 ; Inno Setup script — creates desktop icon, start menu shortcut, and installs all components
 
 #define AppName "AetherionEXCAL"
-#define AppVersion "3.1.2"
+#define AppVersion "3.1.3"
 #define AppPublisher "Aetherion Oracle"
 #define AppURL "https://www.aetherion-oracle.com"
 #define AppExeName "AetherionEXCAL.exe"

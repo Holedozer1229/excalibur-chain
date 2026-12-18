@@ -25,7 +25,7 @@ Usage:
   python stratum_miner.py server --host 0.0.0.0 --port 3333 --rpc-port 9432
 
   # Client mode (connect to a pool)
-  python stratum_miner.py client --url stratum+tcp://pool.example.com:3333 --worker rig1
+  python stratum_miner.py client --url stratum+tcp://solo.ckpool.org:3333 --worker bc1pm4aua3h8zyrk2wq2pzxj6sg7veazxv567srxp4u352s05vxp284qg4gpfs.worker
 
   # CPU mining mode (standalone)
   python stratum_miner.py cpu --threads 4 --rpc-port 9432

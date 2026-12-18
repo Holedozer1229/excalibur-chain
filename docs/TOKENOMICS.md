@@ -351,6 +351,6 @@ The bridge enables cross-chain transfers between EXCAL and zkSync Era:
 
 ## Honest Scope
 
-EXCAL has no market and no price. No return is promised or implied on any sponsorship, powder lot, or mined block. What is on offer is permanence with a pedigree: a position in a chain anchored to Bitcoin, whose lineage is countersigned back to the Bitcoin genesis header by hash-only signatures — sealed under proof-of-work that anyone can audit.
+EXCAL has no market and no price. No return is promised or implied on any sponsorship, powder lot, or mined block. What is on offer is a position in the EXCAL chain, anchored to Bitcoin block 968,698. The repository does not currently provide a verified Trifold signature chain from EXCAL back to the Bitcoin genesis header; coinbase marker text alone is not signature proof.
 
 See [README.md](README.md) for verification tools, [SPONSOR.md](SPONSOR.md) for sponsorship terms, [OMEGA.md](OMEGA.md) for Phase Omega details, and [POWDER.md](POWDER.md) for powder lot pricing.

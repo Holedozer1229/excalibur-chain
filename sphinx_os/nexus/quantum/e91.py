@@ -25,7 +25,7 @@ from __future__ import annotations
 import math
 import random
 import struct
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -79,6 +79,57 @@ BOB_ANGLE_1 = -math.pi / 4     # -45°
 
 ALICE_ANGLES = [ALICE_ANGLE_0, ALICE_ANGLE_1]
 BOB_ANGLES = [BOB_ANGLE_0, BOB_ANGLE_1]
+
+
+def _measurement_probabilities(
+    state: np.ndarray,
+    alice_angle: float,
+    bob_angle: float,
+) -> np.ndarray:
+    """Return joint outcome probabilities for two rotated qubit measurements."""
+    state = np.asarray(state, dtype=np.complex128)
+    if state.shape != (4,) or not np.isfinite(state).all():
+        raise ValueError("State must be a finite 4-element vector")
+    norm = float(np.vdot(state, state).real)
+    if not math.isclose(norm, 1.0, rel_tol=1e-10, abs_tol=1e-10):
+        raise ValueError("State vector must be normalized")
+    if not math.isfinite(alice_angle) or not math.isfinite(bob_angle):
+        raise ValueError("Measurement angles must be finite")
+
+    rotated = np.kron(ry_gate(-alice_angle), ry_gate(-bob_angle)) @ state
+    probabilities = np.abs(rotated) ** 2
+    probabilities /= probabilities.sum()
+    return probabilities
+
+
+def chsh_expectation(
+    state: np.ndarray,
+    alice_angles: Sequence[float] = ALICE_ANGLES,
+    bob_angles: Sequence[float] = BOB_ANGLES,
+) -> float:
+    """Compute exact CHSH S from Born-rule probabilities for a pure two-qubit state.
+
+    Unlike a finite sampled estimate, this returns the ideal expectation value.
+    A value above the classical local-hidden-variable bound is a property of
+    this state-vector model, not an experimental observation.
+    """
+    if len(alice_angles) != 2 or len(bob_angles) != 2:
+        raise ValueError("CHSH requires exactly two measurement angles per party")
+
+    correlations: Dict[Tuple[int, int], float] = {}
+    for alice_basis, alice_angle in enumerate(alice_angles):
+        for bob_basis, bob_angle in enumerate(bob_angles):
+            probabilities = _measurement_probabilities(state, alice_angle, bob_angle)
+            correlations[alice_basis, bob_basis] = (
+                probabilities[0] + probabilities[3] - probabilities[1] - probabilities[2]
+            )
+
+    return (
+        correlations[0, 0]
+        + correlations[0, 1]
+        + correlations[1, 0]
+        - correlations[1, 1]
+    )
 
 
 class E91Handshake:
@@ -151,32 +202,16 @@ class E91Handshake:
             P(a≠b | α, β) = (1 - cos(α - β)) / 2 = sin²((α - β)/2)
 
         Args:
-            state: 4-element state vector of the Bell pair (unused; we use
-                   the analytical formula for |Φ+⟩).
+            state: Normalized 4-element state vector in computational basis.
             alice_angle: Alice's measurement basis angle α.
             bob_angle: Bob's measurement basis angle β.
 
         Returns:
             (alice_result, bob_result) — each 0 or 1.
         """
-        # Correlation E(α,β) = cos(α - β)
-        # P(same) = (1 + E) / 2
-        corr = math.cos(alice_angle - bob_angle)
-        p_same = (1.0 + corr) / 2.0
-
-        # Sample whether outcomes are same or different
-        same = self.np_rng.random() < p_same
-
-        # Alice's result is random (50/50 for |Φ+⟩)
-        alice_result = int(self.np_rng.random() < 0.5)
-
-        # Bob's result depends on whether they're the same
-        if same:
-            bob_result = alice_result
-        else:
-            bob_result = 1 - alice_result
-
-        return alice_result, bob_result
+        probabilities = _measurement_probabilities(state, alice_angle, bob_angle)
+        outcome = int(self.np_rng.choice(4, p=probabilities))
+        return outcome >> 1, outcome & 1
 
     def run(self) -> Tuple[Optional[bytes], float]:
         """Execute one full E91 handshake round.

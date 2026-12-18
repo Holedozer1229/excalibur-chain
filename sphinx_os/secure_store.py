@@ -78,8 +78,8 @@ class KeyStore:
         Returns:
             New KeyStore instance, saved to disk.
         """
-        if len(passphrase) < 4:
-            raise ValueError("Passphrase must be at least 4 characters")
+        if len(passphrase) < 8:
+            raise ValueError("Passphrase must be at least 8 characters for cryptographic security")
 
         ks = cls()
         ks._passphrase = passphrase

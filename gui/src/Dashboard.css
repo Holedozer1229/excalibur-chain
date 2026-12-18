@@ -78,6 +78,14 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--purple); outlin
 .ring-a { top: -114px; }
 .ring-b { top: 86px; right: 59px; width: 92px; height: 92px; box-shadow: 0 0 45px rgba(167, 139, 250, .13); }
 
+.startup-progress { margin-top: 20px; padding: 18px 20px; border: 1px solid rgba(101, 184, 255, .2); border-radius: 12px; background: linear-gradient(120deg, rgba(101, 184, 255, .06), rgba(167, 139, 250, .06)); }
+.startup-progress-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+.startup-progress-heading .eyebrow { margin-bottom: 5px; color: var(--blue); }
+.startup-progress-message { margin: 0; color: var(--text); font-size: 12px; }
+.startup-progress-heading > strong { color: #c9b9ff; font: 600 14px 'DM Mono', monospace; }
+.startup-progress-track { height: 7px; overflow: hidden; border-radius: 999px; background: rgba(176, 186, 220, .12); }
+.startup-progress-track span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--blue), var(--purple)); box-shadow: 0 0 14px rgba(167, 139, 250, .45); transition: width .35s ease; }
+
 .dashboard-section { margin-top: 39px; scroll-margin-top: 24px; }
 .section-title { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
 .section-title .eyebrow { margin-bottom: 5px; color: var(--subtle); }

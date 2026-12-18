@@ -68,13 +68,14 @@ The wallet codec also retains strict witness-length and index bounds.
 
 ## Remaining design limits
 
-- The on-chain PQH lock commits to a root with `HASH160`, which has a
-  160-bit classical preimage target and roughly an 80-bit generic quantum
-  preimage target. That is materially weaker than the 256-bit SHA-256
-  commitments used inside the tree. Raising this bound requires a new lock
-  format and consensus activation; it cannot be repaired by changing the
-  off-chain signer alone. The quantum estimate is an inference from the
-  160-bit output size and Grover's quadratic search bound ([Grover, 1996](https://arxiv.org/abs/quant-ph/9605043)).
+- Legacy PQH (`0x02`) commits to a root with `HASH160`, which has a 160-bit
+  classical preimage target and roughly an 80-bit generic quantum preimage
+  target. PQH2 (`0x07`) is a separate format that commits to the full
+  `SHA-256(root)` digest, giving a 256-bit classical / roughly 128-bit
+  generic quantum preimage target under Grover's bound. PQH2 is staged at
+  height 100000 and is not active on the current chain; coordinated
+  network-wide activation is required. These estimates concern preimage
+  search only and are not a security certification ([Grover, 1996](https://arxiv.org/abs/quant-ph/9605043)).
 - There is no formal reduction or peer-reviewed security proof for this
   exact KDF, serialization, and ternary-tree composition. The implemented
   assumptions are hash preimage/collision resistance and strict one-time

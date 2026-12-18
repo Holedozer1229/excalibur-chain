@@ -15,10 +15,24 @@
   .cta { display: inline-block; margin: 8px 0; padding: 12px 18px; border-radius: 8px; background: #f5c518; color: #111; font-weight: 700; text-decoration: none; }
   code { overflow-wrap: anywhere; }
 </style>
+<link rel="stylesheet" href="assets/site.css">
 </head>
-<body>
-  <p><a href="./index.html">AetherionEXCAL home</a></p>
-  <h1>SkyNet Living Ledger node</h1>
+<body class="content-page">
+  <a class="skip-link" href="#main-content">Skip to content</a>
+  <header class="site-header">
+    <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">&#9876;</span> EXCAL</a>
+    <nav class="site-nav" aria-label="Primary navigation">
+      <a href="./">Home</a>
+      <a href="./oneshot.html">ONE SHOT</a>
+      <a href="./drtime.html">Dr. Time</a>
+      <a href="./skynet-node.html" aria-current="page">SkyNet</a>
+      <a href="./documentation/">Docs</a>
+      <a href="https://github.com/Holedozer1229/excalibur-chain">GitHub</a>
+    </nav>
+  </header>
+  <main id="main-content">
+  <h1 class="page-title">SkyNet Living Ledger node</h1>
+  <p class="page-subtitle">Experiment with the EXCAL node software and understand what a public seed needs.</p>
   <p>This GitHub Pages site can open a DistroSea browser session. Pages itself
   cannot run or keep a node alive.</p>
 
@@ -38,7 +52,7 @@
     reachable public IP and TCP 9433.</p>
     <p>The current node software serves the <strong>EXCAL fork network</strong>;
     it is not a Bitcoin mainnet node. Its production setup and monitoring notes
-    are in the <a href="./SKYNET_NODE.md">node deployment guide</a>.</p>
+    are in the <a href="https://github.com/Holedozer1229/excalibur-chain/blob/master/docs/SKYNET_NODE.md">node deployment guide</a>.</p>
   </section>
 
   <section class="card">
@@ -56,7 +70,9 @@
     <h2>Deploy a persistent P2P seed</h2>
     <p>For public P2P service, deploy the node on an always-on Ubuntu VM and keep
     JSON-RPC and Prometheus private. See the
-    <a href="./SKYNET_NODE.md">deployment guide</a> for setup and firewall details.</p>
+    <a href="https://github.com/Holedozer1229/excalibur-chain/blob/master/docs/SKYNET_NODE.md">deployment guide</a> for setup and firewall details.</p>
   </section>
+  </main>
+  <footer><p><a href="./">EXCAL home</a> &middot; <a href="./documentation/">Documentation</a></p></footer>
 </body>
 </html>

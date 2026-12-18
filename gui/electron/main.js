@@ -108,7 +108,9 @@ app.on('window-all-closed', () => {
 
 // Keep dashboard network access in the main process so the renderer does not
 // need broad cross-origin access.
-const dashboardRpcMethods = new Set(['getmetrics', 'getnetworkinfo']);
+const dashboardRpcMethods = new Set([
+  'getmetrics', 'getnetworkinfo', 'getstartupstatus'
+]);
 
 ipcMain.handle('dashboard:rpc', async (_event, method) => {
   if (!dashboardRpcMethods.has(method)) {

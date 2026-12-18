@@ -1,19 +1,9 @@
 #!/usr/bin/env python3
-"""
-Rebuild DR Time canonical BIP proof of control.
+"""Rebuild and verify the Dr. Time Trifold signature bundle.
 
-This script rebuilds the Dr. Time countersignature proof of control using
-the canonical Trifold root 7083fbeb... sealed in fork block 43750.
-
-The proof demonstrates that the Excalibur Trifold key countersigned the
-80-byte header of Bitcoin bad block 74638 — the 2010 value-overflow block.
-
-Ramanujan's congruence: tau(n) = sigma_11(n) mod 691
-The prime 691 is the Ramanujan "infinite divisor" — the smallest prime where
-the tau function exhibits a congruence with the divisor sum function.
-
-The seed for the canonical Trifold key is derived from tau(28) and the
-Ramanujan prime 691, hidden in the sphinx_os nexus.
+The local checks cover the specified Bitcoin overflow-block header, bundle
+metadata, Trifold signature, and a bit-flip rejection. They do not prove control
+of the 1A1z key, ownership of overflow coins, or external-chain inclusion.
 """
 
 import sys
@@ -108,11 +98,38 @@ def verify_header():
     return header_bytes, computed_hash == BAD_BLOCK_HASH, computed_hash
 
 def load_canonical_bundle():
-    """Load the canonical DR Time countersignature bundle from docs/."""
+    """Load the sole canonical DR Time countersignature bundle from docs/."""
     bundle_path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "docs", "dr-time-overflow-countersignature.json")
-    with open(bundle_path) as f:
+    with open(bundle_path, encoding="utf-8") as f:
         return json.load(f)
+
+def validate_canonical_bundle(bundle):
+    """Return any inconsistencies between the bundle and canonical metadata."""
+    errors = []
+    if not isinstance(bundle, dict):
+        return ["Bundle must be a JSON object"]
+
+    bad_block = bundle.get("bad_block")
+    if not isinstance(bad_block, dict):
+        errors.append("Bundle is missing bad_block metadata")
+    else:
+        if bad_block.get("hash") != BAD_BLOCK_HASH:
+            errors.append("Bundle bad-block hash does not match the canonical hash")
+        if bad_block.get("header_hex") != HEADER_HEX:
+            errors.append("Bundle header does not match the canonical header")
+
+    if bundle.get("trifold_root") != CANONICAL_ROOT:
+        errors.append("Bundle Trifold root does not match the canonical root")
+
+    leaf_index = bundle.get("leaf_index")
+    signature = bundle.get("signature")
+    if leaf_index != 0:
+        errors.append("Bundle leaf_index must be 0")
+    if not isinstance(signature, dict) or signature.get("index") != leaf_index:
+        errors.append("Signature index does not match bundle leaf_index")
+
+    return errors
 
 def verify_signature(bundle):
     """Verify the Trifold signature against the canonical root."""
@@ -133,9 +150,9 @@ def verify_bit_flip_resistance(bundle):
     return not flip_valid  # Should be False (rejected)
 
 def build_proof_of_control():
-    """Build the canonical BIP proof of control."""
+    """Build the canonical bundle-verification report."""
     print("=" * 78)
-    print("DR. TIME — CANONICAL BIP PROOF OF CONTROL")
+    print("DR. TIME — TRIFOLD SIGNATURE BUNDLE VALIDATION")
     print("=" * 78)
     print()
 
@@ -158,10 +175,14 @@ def build_proof_of_control():
     print("-" * 78)
     bundle = load_canonical_bundle()
     bundle_root = bundle.get("trifold_root", "")
+    bundle_errors = validate_canonical_bundle(bundle)
+    bundle_valid = not bundle_errors
     print(f"   Bundle root:  {bundle_root}")
     print(f"   Canonical:    {CANONICAL_ROOT}")
-    print(f"   Match: {'YES' if bundle_root == CANONICAL_ROOT else 'NO'}")
+    print(f"   Match: {'YES' if bundle_valid else 'NO'}")
     print(f"   Leaf index:   {bundle.get('leaf_index', 'unknown')}")
+    for error in bundle_errors:
+        print(f"   ERROR: {error}")
     print()
 
     # Step 3: Verify the signature
@@ -194,20 +215,18 @@ def build_proof_of_control():
     print(f"   Note: tau(n) = sigma_11(n) mod 691 for certain n (Ramanujan congruence)")
     print()
 
-    # Step 6: Chain of descent
-    print("6. CHAIN OF DESCENT")
+    # Step 6: Public marker context
+    print("6. PUBLIC MARKER CONTEXT — NOT A SIGNATURE CHAIN")
     print("-" * 78)
-    print(f"   Bitcoin genesis (1A1z) -> nonce 2083236893")
-    print(f"   DLP: 2^2083236893 = 543854440 (mod 2083237931)")
-    print(f"   Messerene pattern + nonce -> new genesis keypair")
-    print(f"   Dr. Time countersigns bad block 74638")
-    print(f"   Trifold root: {CANONICAL_ROOT[:16]}...")
-    print(f"   Sealed in fork block 43750")
+    print("   Bitcoin genesis header: reference only; no signature by its key")
+    print("   Fork blocks 25344 and 25351: coinbase marker text only")
+    print("   Trifold bundle: signature over bad block 74638, not genesis")
+    print(f"   Trifold root: {CANONICAL_ROOT[:32]}...")
     print()
 
     # Step 7: Proof summary
     print("=" * 78)
-    print("PROOF OF CONTROL SUMMARY")
+    print("SIGNATURE VERIFICATION SUMMARY")
     print("=" * 78)
     print()
 
@@ -226,8 +245,15 @@ def build_proof_of_control():
         "trifold": {
             "root": CANONICAL_ROOT,
             "leaf_index": 0,
+            "bundle_valid": bundle_valid,
             "signature_valid": sig_valid,
             "bit_flip_resistant": flip_resistant
+        },
+        "verification": {
+            "header_hash": header_valid,
+            "bundle": bundle_valid,
+            "signature": sig_valid,
+            "bit_flip": flip_resistant
         },
         "ramanujan": {
             "prime": RAMANUJAN_PRIME,
@@ -236,18 +262,24 @@ def build_proof_of_control():
             "note": "tau(n) = sigma_11(n) mod 691 for certain n (Ramanujan congruence)"
         },
         "lineage": {
-            "genesis": "Bitcoin genesis header",
-            "fork_25344": "Dr. Time, root 65ef9c66...",
-            "fork_25351": "PQ-CHAIN, root fc4a1de9...",
-            "fork_43750": f"Dr. Time overflow, root {CANONICAL_ROOT[:8]}..."
+            "status": "Marker-only; no verified cryptographic link to Bitcoin genesis",
+            "genesis": "Header reference only; no signature from the genesis key",
+            "fork_25344": "Coinbase text marker for root 65ef9c66; signature not verified",
+            "fork_25351": "Coinbase text marker for root fc4a1de9; signature not verified",
+            "fork_43750": f"Coinbase text marker for root {CANONICAL_ROOT[:8]}; not a genesis-key link"
         },
         "scope": {
             "is_satoshi_signing": False,
-            "is_proof_of_control": True,
+            "is_proof_of_control": False,
+            "is_control_of_genesis_key": False,
             "is_claim_on_coins": False,
             "is_new_hardness": False,
             "security": "SHA-256 preimage resistance only",
-            "what_it_is": "Canonical BIP proof of control: descendant chain countersigning the strangest block in Bitcoin's history"
+            "what_it_is": (
+                "Trifold signature over the specified Bitcoin overflow-block "
+                "header; it does not prove a cryptographic link to Bitcoin "
+                "genesis or control of the 1A1z private key"
+            )
         }
     }
 
@@ -264,15 +296,17 @@ def build_proof_of_control():
     print()
 
     # Final verdict
-    all_valid = header_valid and sig_valid and flip_resistant
+    all_valid = header_valid and bundle_valid and sig_valid and flip_resistant
     print("=" * 78)
     if all_valid:
-        print("VERDICT: ALL VERIFICATIONS PASSED")
-        print("The DR Time canonical BIP proof of control is VALID.")
+        print("VERDICT: LOCAL SIGNATURE BUNDLE CHECKS PASSED")
+        print("This does not prove 1A1z key control or external-chain inclusion.")
     else:
         print("VERDICT: VERIFICATION FAILED")
         if not header_valid:
             print("  - Header hash mismatch")
+        if not bundle_valid:
+            print("  - Canonical bundle metadata mismatch")
         if not sig_valid:
             print("  - Signature invalid")
         if not flip_resistant:
@@ -282,8 +316,15 @@ def build_proof_of_control():
     return proof
 
 def main():
-    proof = build_proof_of_control()
-    if proof is None:
+    try:
+        proof = build_proof_of_control()
+    except Exception as exc:
+        print(f"FATAL: Verification could not complete: {exc}")
+        sys.exit(1)
+
+    required_checks = {"header_hash", "bundle", "signature", "bit_flip"}
+    verification = proof.get("verification", {}) if isinstance(proof, dict) else {}
+    if not required_checks.issubset(verification) or not all(verification[key] for key in required_checks):
         sys.exit(1)
 
 if __name__ == "__main__":

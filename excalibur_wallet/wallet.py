@@ -226,7 +226,10 @@ class Wallet:
     def watched_locks(self):
         """Every lock the ledger should track for this wallet."""
         seen = []
-        for lk in self.all_receive_locks() + self.all_change_locks():
+        locks = self.all_receive_locks() + self.all_change_locks()
+        if self.kind == "mnemonic":
+            locks.extend((self.pqh_lock(), self.pqh2_lock()))
+        for lk in locks:
             if lk not in seen:
                 seen.append(lk)
         return seen
@@ -257,6 +260,14 @@ class Wallet:
 
     def pqh_address(self) -> str:
         return self.pqh_lock().hex()
+
+    def pqh2_lock(self) -> bytes:
+        """Staged PQH2 receive lock: 0x07 + SHA-256(Trifold root)."""
+        from txscript import lock_pqh2_for_root
+        return lock_pqh2_for_root(self.trifold_key().root)
+
+    def pqh2_address(self) -> str:
+        return self.pqh2_lock().hex()
 
     # ------------------------------------------------------------ locks book
     def record_lock(self, entry: dict, passphrase: bytes):

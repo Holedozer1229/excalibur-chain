@@ -13,8 +13,15 @@
   "trifold": {
     "root": "7083fbebd6bfbd5f82fd40827cf36bc30da81524914011e69488b5a63e7bfe55",
     "leaf_index": 0,
+    "bundle_valid": true,
     "signature_valid": true,
     "bit_flip_resistant": true
+  },
+  "verification": {
+    "header_hash": true,
+    "bundle": true,
+    "signature": true,
+    "bit_flip": true
   },
   "ramanujan": {
     "prime": 691,
@@ -23,17 +30,19 @@
     "note": "tau(n) = sigma_11(n) mod 691 for certain n (Ramanujan congruence)"
   },
   "lineage": {
-    "genesis": "Bitcoin genesis header",
-    "fork_25344": "Dr. Time, root 65ef9c66...",
-    "fork_25351": "PQ-CHAIN, root fc4a1de9...",
-    "fork_43750": "Dr. Time overflow, root 7083fbeb..."
+    "status": "Marker-only; no verified cryptographic link to Bitcoin genesis",
+    "genesis": "Header reference only; no signature from the genesis key",
+    "fork_25344": "Coinbase text marker for root 65ef9c66; signature not verified",
+    "fork_25351": "Coinbase text marker for root fc4a1de9; signature not verified",
+    "fork_43750": "Coinbase text marker for root 7083fbeb; not a genesis-key link"
   },
   "scope": {
     "is_satoshi_signing": false,
-    "is_proof_of_control": true,
+    "is_proof_of_control": false,
+    "is_control_of_genesis_key": false,
     "is_claim_on_coins": false,
     "is_new_hardness": false,
     "security": "SHA-256 preimage resistance only",
-    "what_it_is": "Canonical BIP proof of control: descendant chain countersigning the strangest block in Bitcoin's history"
+    "what_it_is": "Trifold signature over the specified Bitcoin overflow-block header; it does not prove a cryptographic link to Bitcoin genesis or control of the 1A1z private key"
   }
 }

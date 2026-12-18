@@ -2,6 +2,7 @@
 <html lang="en"><head><meta charset="utf-8">
 <title>ONE SHOT — winner takes all</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="A dated, transparent tracker for the EXCAL ONE SHOT Bitcoin mining run.">
 <style>
 body{background:#0b0b0e;color:#e8e8ec;font-family:Georgia,serif;max-width:720px;margin:0 auto;padding:32px 20px;line-height:1.55}
 h1{font-size:34px;margin:0 0 4px}.sub{color:#9a9aa5;font-size:15px;margin-bottom:28px}
@@ -15,27 +16,81 @@ code{font-family:ui-monospace,Menlo,monospace;font-size:12.5px;word-break:break-
 .odds{border:1px solid #3a3a44;border-radius:8px;padding:14px 16px;color:#c9c9d2;font-size:14px}
 a{color:#f2b705}
 .note{color:#9a9aa5;font-size:13px;margin-top:24px}
-</style></head><body>
-<h1>ONE SHOT</h1>
-<div class="sub">Winner takes all. One template per block, one sweep, no second chance on this block.</div>
-<div class="prize">3.125 BTC <small>to bc1qnfd75&hellip;</small></div>
-<div class="bar"><i></i></div>
+</style>
+<link rel="stylesheet" href="assets/site.css">
+</head><body class="tracker-page">
+<a class="skip-link" href="#main-content">Skip to content</a>
+<header class="site-header">
+  <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">&#9876;</span> EXCAL</a>
+  <nav class="site-nav" aria-label="Primary navigation">
+    <a href="./">Home</a>
+    <a href="./oneshot.html" aria-current="page">ONE SHOT</a>
+    <a href="./drtime.html">Dr. Time</a>
+    <a href="./skynet-node.html">SkyNet</a>
+    <a href="./documentation/">Docs</a>
+    <a href="https://github.com/Holedozer1229/excalibur-chain">GitHub</a>
+  </nav>
+</header>
+<main id="main-content">
+<h1 class="page-title">ONE SHOT</h1>
+<p class="page-subtitle">Winner takes all. One template per block, one sweep, no second chance on this block.</p>
+<div class="prize"><span id="prize">3.125</span> BTC <small>to <span id="payout">bc1qnfd75&hellip;</span></small></div>
+<div class="bar" id="progress" role="progressbar" aria-label="Nonce space completed" aria-valuemin="0" aria-valuemax="100" aria-valuenow="4.35"><i id="progress-fill"></i></div>
 <div><span id="pct">4.35%</span> of the 2&sup3;&sup2; nonce space &middot; <span id="hashes">187M</span> hashes &middot; <span id="rate">1.89</span> MH/s &middot; ETA ~<span id="eta">36</span> min</div>
 <table>
 <tr><td>Block height</td><td id="height">976391</td></tr>
-<tr><td>Previous block (tip)</td><td><code id="tip">00000000000000000000ca8a25b6a70e3c2325f4dc127d969e39d0c922874f17</code><br><span style="color:#9a9aa5">height 976390</span></td></tr>
-<tr><td>Bits / target</td><td><code>1701e5ac</code><br><code>00000000000000000001e5ac0000000000000000000000000000000000000000</code></td></tr>
-<tr><td>Coinbase txid</td><td><code>b13789ceb356b41b1652a3ecbeae5127f104a66b4453ebf18517d880479e8acb</code></td></tr>
-<tr><td>Best hash so far</td><td><code>000000078439449b5dc97163e9348b5c342a204265207e1637564a7afaeca566</code><br><span style="color:#9a9aa5">28 leading zero bits on this template (tier 1 near-miss). A block needs 79.</span></td></tr>
-<tr><td>Status</td><td id="status">RUNNING &middot; updated 2026-11-18 06:30:08 CST</td></tr>
+<tr><td>Previous block (tip)</td><td><code id="tip">00000000000000000000ca8a25b6a70e3c2325f4dc127d969e39d0c922874f17</code><br><span>height <span id="tip-height">976390</span></span></td></tr>
+<tr><td>Bits / target</td><td><code id="bits">1701e5ac</code><br><code id="target">00000000000000000001e5ac0000000000000000000000000000000000000000</code></td></tr>
+<tr><td>Coinbase txid</td><td><code id="coinbase">b13789ceb356b41b1652a3ecbeae5127f104a66b4453ebf18517d880479e8acb</code></td></tr>
+<tr><td>Best hash so far</td><td><code id="best-hash">000000078439449b5dc97163e9348b5c342a204265207e1637564a7afaeca566</code><br><span id="best-note">28 leading zero bits on this template (tier 1 near-miss). A block needs 79.</span></td></tr>
+<tr><td>Status</td><td id="status" aria-live="polite">RUNNING &middot; updated 2026-11-18 06:30:08 CST</td></tr>
 </table>
-<div class="odds">A full 2^32 sweep has about a 7 in 1,000,000,000,000,000 chance of a block. This is a lottery ticket, not a path. One shot per block, winner takes all. The template rolls to a fresh block every ~10 minutes.</div>
-<p class="note">The sweep grinds every nonce on this template. If one hash lands below target, the block is found and submitted, and the 3.125 BTC goes to the address above. The template rolls to a fresh block every ~10 minutes, so this page follows the rolling sweep. Live numbers come from the running sweep log. The first EXCAL sale lives at <a href="https://holedozer1229.github.io/excalibur-chain/">the offer page</a>.</p>
-<script>fetch('oneshot.json').then(r=>r.json()).then(d=>{
-document.getElementById('pct').textContent=d.percent.toFixed(2)+'%';
-document.getElementById('hashes').textContent=d.hashes_m+'M';
-document.getElementById('rate').textContent=d.rate_mhs.toFixed(2);
-document.getElementById('eta').textContent=d.eta_min;
-document.getElementById('status').textContent=d.status+' · updated '+d.updated;
-}).catch(()=>{});</script>
+<div class="odds" id="odds">A full 2^32 sweep has about a 7 in 1,000,000,000,000,000 chance of a block. This is a lottery ticket, not a path. One shot per block, winner takes all. The template rolls to a fresh block every ~10 minutes.</div>
+<p class="note">This page displays the latest published sweep snapshot; static hosting cannot query the running miner directly. Its timestamp indicates how current the snapshot is. The first EXCAL sale lives at <a href="./">the offer page</a>.</p>
+<script>
+const setText = (id, value) => {
+  const element = document.getElementById(id);
+  if (element && value !== undefined && value !== null) {
+    element.textContent = String(value);
+  }
+};
+
+fetch('oneshot.json', {cache: 'no-store'}).then(response => {
+  if (!response.ok) throw new Error('Tracker snapshot unavailable');
+  return response.json();
+}).then(data => {
+  const rawPercent = Number(data.percent);
+  const percent = Number.isFinite(rawPercent)
+    ? Math.min(100, Math.max(0, rawPercent))
+    : 0;
+  setText('pct', percent.toFixed(2) + '%');
+  setText('hashes', Number.isFinite(Number(data.hashes_m))
+    ? Number(data.hashes_m).toLocaleString('en-US') + 'M' : '—');
+  setText('rate', Number.isFinite(Number(data.rate_mhs))
+    ? Number(data.rate_mhs).toFixed(2) : '—');
+  setText('eta', data.eta_min);
+  setText('height', Number.isFinite(Number(data.height))
+    ? Number(data.height).toLocaleString('en-US') : '—');
+  setText('tip-height', Number.isFinite(Number(data.tip_height))
+    ? Number(data.tip_height).toLocaleString('en-US') : '—');
+  setText('tip', data.tip_hash);
+  setText('bits', data.bits);
+  setText('target', data.target);
+  setText('coinbase', data.coinbase_txid);
+  setText('best-hash', data.best_hash);
+  setText('best-note', data.best_note);
+  setText('prize', data.prize_btc);
+  setText('payout', data.payout);
+  setText('status', (data.status || 'STATUS UNKNOWN') + ' · updated ' + (data.updated || 'unknown'));
+  setText('odds', data.odds);
+  const progress = document.getElementById('progress');
+  const fill = document.getElementById('progress-fill');
+  progress.setAttribute('aria-valuenow', percent.toFixed(2));
+  fill.style.width = percent + '%';
+}).catch(() => {
+  setText('status', 'Snapshot unavailable · refresh or check the repository data');
+});
+</script>
+</main>
+<footer><p><a href="./">EXCAL home</a> &middot; <a href="./drtime.html">Dr. Time record</a> &middot; <a href="./documentation/">Documentation</a></p></footer>
 </body></html>

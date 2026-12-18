@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 640" role="img" aria-labelledby="title description">
+  <title id="title">EXCAL crossed swords and shield</title>
+  <desc id="description">Two luminous swords cross over a faceted amethyst shield with a dimensional gold border.</desc>
+  <defs>
+    <linearGradient id="shield" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#31164d"/>
+      <stop offset=".48" stop-color="#17152d"/>
+      <stop offset="1" stop-color="#07141c"/>
+    </linearGradient>
+    <linearGradient id="blade-cyan" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#a574dc"/>
+      <stop offset=".5" stop-color="#f6f1ff"/>
+      <stop offset="1" stop-color="#55f2ff"/>
+    </linearGradient>
+    <linearGradient id="blade-amethyst" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#7e4fbd"/>
+      <stop offset=".5" stop-color="#fff0f8"/>
+      <stop offset="1" stop-color="#ffdc8a"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff3ba"/>
+      <stop offset=".5" stop-color="#ffd36a"/>
+      <stop offset="1" stop-color="#b66a31"/>
+    </linearGradient>
+    <linearGradient id="grip" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#c880ff"/>
+      <stop offset="1" stop-color="#49266f"/>
+    </linearGradient>
+    <filter id="glow" x="-35%" y="-35%" width="170%" height="170%">
+      <feGaussianBlur stdDeviation="7" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="soft-glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="18"/>
+    </filter>
+    <path id="shield-shape" d="M320 52 520 126v170c0 122-78 220-200 292-122-72-200-170-200-292V126z"/>
+    <clipPath id="shield-clip"><use href="#shield-shape"/></clipPath>
+    <g id="sword-cyan" stroke-linejoin="round">
+      <path d="M0-244 18-204 13 42 8 64 0 76-8 64-13 42-18-204z" fill="url(#blade-cyan)" stroke="#f4f4ff" stroke-width="2"/>
+      <path d="M0-226 4 57l-4 30-4-30z" fill="#fff" opacity=".8"/>
+      <path d="m-11-192 11-27 11 27-4 196h-14z" fill="#fff" opacity=".16"/>
+      <path d="M0-232v284" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="1.4"/>
+      <path d="M-48 61q8-20 23-13L0 62l25-14q15-7 23 13L35 80 0 70l-35 10z" fill="url(#gold)" stroke="#fff0b7" stroke-width="2"/>
+      <path d="M-10 70h20v80h-20z" fill="url(#grip)" stroke="#d8aaff" stroke-width="1.5"/>
+      <path d="m-9 86 18 13m-18 5 18 13m-18 5 18 13" fill="none" stroke="#ffe8a0" stroke-opacity=".9" stroke-width="2"/>
+      <path d="m0 146 16 17-16 20-16-20z" fill="url(#gold)" stroke="#fff0b7" stroke-width="2"/>
+      <circle cy="163" r="5" fill="#55f2ff"/>
+    </g>
+    <g id="sword-amethyst" stroke-linejoin="round">
+      <path d="M0-244 18-204 13 42 8 64 0 76-8 64-13 42-18-204z" fill="url(#blade-amethyst)" stroke="#fff0d0" stroke-width="2"/>
+      <path d="M0-226 4 57l-4 30-4-30z" fill="#fff" opacity=".78"/>
+      <path d="m-11-192 11-27 11 27-4 196h-14z" fill="#fff" opacity=".17"/>
+      <path d="M0-232v284" fill="none" stroke="#fff9df" stroke-opacity=".82" stroke-width="1.4"/>
+      <path d="M-48 61q8-20 23-13L0 62l25-14q15-7 23 13L35 80 0 70l-35 10z" fill="url(#gold)" stroke="#fff0b7" stroke-width="2"/>
+      <path d="M-10 70h20v80h-20z" fill="url(#grip)" stroke="#d8aaff" stroke-width="1.5"/>
+      <path d="m-9 86 18 13m-18 5 18 13m-18 5 18 13" fill="none" stroke="#ffe8a0" stroke-opacity=".9" stroke-width="2"/>
+      <path d="m0 146 16 17-16 20-16-20z" fill="url(#gold)" stroke="#fff0b7" stroke-width="2"/>
+      <circle cy="163" r="5" fill="#dcaaff"/>
+    </g>
+  </defs>
+
+  <circle cx="320" cy="320" r="248" fill="#b64cff" opacity=".11" filter="url(#soft-glow)"/>
+  <circle cx="320" cy="320" r="244" fill="none" stroke="#55f2ff" stroke-opacity=".22" stroke-width="1"/>
+  <circle cx="320" cy="320" r="228" fill="none" stroke="#ffd36a" stroke-dasharray="2 12" stroke-opacity=".52"/>
+
+  <use href="#shield-shape" fill="#080711" stroke="#05040b" stroke-width="14" transform="translate(4 5)"/>
+  <use href="#shield-shape" fill="url(#shield)" stroke="#45254f" stroke-width="12"/>
+  <use href="#shield-shape" fill="none" stroke="#8d502c" stroke-width="7"/>
+  <use href="#shield-shape" fill="none" stroke="url(#gold)" stroke-width="3.5"/>
+  <g clip-path="url(#shield-clip)">
+    <path d="m120 140 200-88v536L120 466z" fill="#874dc4" opacity=".15"/>
+    <path d="m520 126-200-74v536l200-172z" fill="#55f2ff" opacity=".08"/>
+    <path d="M120 296h400M320 52v536" stroke="#d7a8ff" stroke-opacity=".16"/>
+    <path d="m118 154 202 142 202-142M118 438l202-142 202 142" fill="none" stroke="#ffd36a" stroke-opacity=".28"/>
+  </g>
+  <use href="#shield-shape" fill="none" stroke="#fff1bc" stroke-opacity=".8" stroke-width="1.6"/>
+  <path d="M320 58 128 130v166c0 116 74 209 192 279" fill="none" stroke="#fff3bd" stroke-opacity=".62" stroke-width="1.5"/>
+  <path d="M320 58 512 130v166c0 116-74 209-192 279" fill="none" stroke="#7f462c" stroke-opacity=".66" stroke-width="1.8"/>
+
+  <use href="#sword-amethyst" transform="translate(320 304) rotate(-45)" filter="url(#glow)"/>
+  <use href="#sword-cyan" transform="translate(320 304) rotate(45)" filter="url(#glow)"/>
+
+  <path d="m320 285 8 15 15 8-15 8-8 15-8-15-15-8 15-8z" fill="#fff1bc" stroke="#55f2ff" stroke-width="2" filter="url(#glow)"/>
+  <circle cx="320" cy="308" r="4" fill="#fff"/>
+  <path d="M320 67v29m-177 37 22 9m330-9-22 9m-335 326 23-8m334 8-23-8" stroke="#fff1bc" stroke-linecap="round" stroke-width="3" filter="url(#glow)"/>
+</svg>

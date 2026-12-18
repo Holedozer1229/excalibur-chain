@@ -8,7 +8,7 @@ This package contains the LaTeX source for the manuscript:
 
 by Travis Dale Jones (Aetherion Research Laboratory)
 
-Date: November 18, 2026
+Date: December 05, 2026
 
 ## Compilation
 

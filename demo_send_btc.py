@@ -1,65 +1,57 @@
 #!/usr/bin/env python3
-"""demo_send_btc.py — Send BTC on mainnet.
+"""Prepare and optionally sign a Bitcoin mainnet transaction through Bitcoin Core.
 
-Creates and broadcasts a real Bitcoin transaction.
-Usage: python demo_send_btc.py --to <address> --mnemonic "<12 words>" --amount <btc>
+Configure the local node using AETHERION_BTC_RPC_* variables. This command
+never broadcasts; it returns a signed raw transaction for explicit review.
 """
 import argparse
-import os
-import sys
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from sphinx_os.nexus.btc_mainnet_sender import BTCMainnetSender
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--to', required=True, help='Destination BTC address')
-    parser.add_argument('--mnemonic', required=True, help='12-word wallet mnemonic')
-    parser.add_argument('--amount', type=float, required=True, help='BTC amount')
-    args = parser.parse_args()
-
-    print("\n" + "="*60)
-    print("  BTC MAINNET SENDER")
-    print("="*60 + "\n")
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Prepare a Bitcoin mainnet spend (no broadcast)."
+    )
+    parser.add_argument("--to", required=True, help="Destination Bitcoin address")
+    parser.add_argument("--amount", required=True, help="Exact BTC amount, up to 8 decimals")
+    parser.add_argument(
+        "--sign",
+        action="store_true",
+        help="sign with the configured Bitcoin Core wallet after explicit confirmation",
+    )
+    args = parser.parse_args(argv)
 
     sender = BTCMainnetSender()
+    prepared = sender.create_transaction(args.to, args.amount)
+    print("Network: Bitcoin mainnet")
+    print(f"Destination: {prepared.address}")
+    amount_whole, amount_fraction = divmod(prepared.amount_sats, 100_000_000)
+    print(f"Amount: {amount_whole}.{amount_fraction:08d} BTC")
+    print(f"Fee: {prepared.fee_sats} satoshis")
+    print("Outputs (scriptPubKey, satoshis):")
+    for script, value_sats in prepared.outputs:
+        print(f"  {script}  {value_sats}")
+    print(f"Unsigned PSBT: {prepared.psbt}")
 
-    # Derive address from mnemonic
-    from sphinx_os.nexus.btc_wallet_generator import BTCWalletGenerator
-    gen = BTCWalletGenerator()
-    seed = gen.derive_seed(args.mnemonic)
-    priv = gen.derive_private_key(seed)
-    _, address = gen.derive_address(priv)
+    if not args.sign:
+        print("Unsigned only; no signing or broadcast was performed.")
+        return 0
 
-    print(f"From: {address}")
-    print(f"To: {args.to}")
-    print(f"Amount: {args.amount} BTC\n")
+    try:
+        confirmation = input(
+            "Type SIGN to sign this transaction (it will not be broadcast): "
+        )
+    except EOFError:
+        confirmation = ""
+    if confirmation.strip() != "SIGN":
+        print("Signing cancelled; no transaction was signed or broadcast.")
+        return 1
 
-    # Fetch UTXOs
-    print("Fetching UTXOs...")
-    utxos = sender.fetch_utxos(address)
-    if not utxos:
-        print("No UTXOs found. Wallet has no BTC.")
-        return
-
-    total = sum(u.value_sats for u in utxos) / 100_000_000
-    print(f"Found {len(utxos)} UTXOs ({total:.8f} BTC)\n")
-
-    if total < args.amount:
-        print(f"Insufficient funds: {total:.8f} < {args.amount}")
-        return
-
-    # Create, sign, broadcast
-    tx = sender.create_transaction(args.to, args.amount, utxos, change_address=address)
-    tx_hex = sender.sign_transaction(tx, args.mnemonic)
-    print(f"Signed TX: {tx_hex[:32]}...")
-
-    success, result = sender.broadcast(tx_hex)
-    if success:
-        print(f"Broadcasted! TXID: {result}")
-    else:
-        print(f"Failed: {result}")
+    signed = sender.sign_transaction(prepared)
+    print(f"Signed transaction ID: {signed['txid']}")
+    print(f"Signed raw transaction (not broadcast): {signed['hex']}")
+    return 0
 
 
 if __name__ == "__main__":

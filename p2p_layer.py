@@ -116,6 +116,7 @@ MAX_BLOCK_SIZE = 4_000_000
 MAX_TX_SIZE = 1_000_000
 MAX_ADDR_SIZE = 1000
 MAX_MESSAGE_SIZE = 4_000_000
+MAX_HEADERS = 2000
 MAX_PEERS = 128
 IDEAL_PEERS = 8
 EREPR_MAX_ADDRESSES = 64
@@ -183,6 +184,138 @@ def parse_seed_peers(values, default_port=P2P_PORT):
         if peer not in peers:
             peers.append(peer)
     return peers
+
+
+def _read_varint(payload, offset):
+    if offset >= len(payload):
+        raise ValueError("truncated variable integer")
+    marker = payload[offset]
+    offset += 1
+    if marker < 0xFD:
+        return marker, offset
+    size = {0xFD: 2, 0xFE: 4, 0xFF: 8}[marker]
+    if offset + size > len(payload):
+        raise ValueError("truncated variable integer")
+    return int.from_bytes(payload[offset:offset + size], "little"), offset + size
+
+
+def _serialize_block_payload(block):
+    """Serialize a block body, including optional AuxPoW data."""
+    header = gf.ser_header(
+        block["version"],
+        bytes.fromhex(block["prev"]) if isinstance(block["prev"], str)
+        else block["prev"],
+        bytes.fromhex(block["merkle"]) if isinstance(block["merkle"], str)
+        else block["merkle"],
+        block["time"],
+        int(block["bits"], 16) if isinstance(block["bits"], str)
+        else block["bits"],
+        block["nonce"],
+    )
+    payload = bytearray(header)
+    for tx in block.get("txs", []):
+        tx_bytes = bytes.fromhex(tx) if isinstance(tx, str) else bytes(tx)
+        if not tx_bytes or len(tx_bytes) > MAX_TX_SIZE:
+            raise ValueError("invalid transaction size in block")
+        payload.extend(struct.pack("<I", len(tx_bytes)))
+        payload.extend(tx_bytes)
+
+    auxpow = block.get("auxpow")
+    if auxpow is not None:
+        parent_header = auxpow["parent_header"]
+        parent_coinbase = auxpow["parent_coinbase"]
+        branches = auxpow["coinbase_branch"]
+        parent_header = (
+            bytes.fromhex(parent_header) if isinstance(parent_header, str)
+            else bytes(parent_header)
+        )
+        parent_coinbase = (
+            bytes.fromhex(parent_coinbase) if isinstance(parent_coinbase, str)
+            else bytes(parent_coinbase)
+        )
+        branches = [
+            bytes.fromhex(item) if isinstance(item, str) else bytes(item)
+            for item in branches
+        ]
+        if (len(parent_header) != 80 or not parent_coinbase
+                or len(parent_coinbase) > MAX_TX_SIZE
+                or any(len(branch) != 32 for branch in branches)
+                or len(branches) > 32):
+            raise ValueError("invalid AuxPoW attachment")
+        payload.extend(b"\x00" * 4 + b"APW1")
+        payload.extend(parent_header)
+        payload.extend(struct.pack("<I", len(parent_coinbase)))
+        payload.extend(parent_coinbase)
+        payload.extend(struct.pack("<I", len(branches)))
+        payload.extend(b"".join(branches))
+        payload.extend(struct.pack("<I", int(auxpow["coinbase_index"])))
+
+    if len(payload) > MAX_BLOCK_SIZE:
+        raise ValueError("serialized block exceeds maximum size")
+    return bytes(payload)
+
+
+def _parse_block_payload(payload):
+    """Parse legacy block bodies and the AuxPoW extension used by this node."""
+    if not isinstance(payload, bytes) or not 80 <= len(payload) <= MAX_BLOCK_SIZE:
+        raise ValueError("invalid block payload size")
+    header = payload[:80]
+    block = {
+        "version": struct.unpack_from("<I", header, 0)[0],
+        "prev": header[4:36].hex(),
+        "merkle": header[36:68].hex(),
+        "time": struct.unpack_from("<I", header, 68)[0],
+        "bits": struct.unpack_from("<I", header, 72)[0],
+        "nonce": struct.unpack_from("<I", header, 76)[0],
+        "txs": [],
+    }
+    offset = 80
+    while offset < len(payload):
+        if offset + 4 > len(payload):
+            raise ValueError("truncated transaction length")
+        tx_size = struct.unpack_from("<I", payload, offset)[0]
+        offset += 4
+        if tx_size == 0:
+            if payload[offset:offset + 4] != b"APW1":
+                raise ValueError("invalid block extension marker")
+            offset += 4
+            if offset + 84 > len(payload):
+                raise ValueError("truncated AuxPoW header")
+            parent_header = payload[offset:offset + 80]
+            offset += 80
+            coinbase_size = struct.unpack_from("<I", payload, offset)[0]
+            offset += 4
+            if (coinbase_size == 0 or coinbase_size > MAX_TX_SIZE
+                    or offset + coinbase_size + 4 > len(payload)):
+                raise ValueError("invalid AuxPoW coinbase size")
+            parent_coinbase = payload[offset:offset + coinbase_size]
+            offset += coinbase_size
+            branch_count = struct.unpack_from("<I", payload, offset)[0]
+            offset += 4
+            if branch_count > 32 or offset + branch_count * 32 + 4 != len(payload):
+                raise ValueError("invalid AuxPoW merkle branch")
+            branches = [
+                payload[offset + index * 32:offset + (index + 1) * 32]
+                for index in range(branch_count)
+            ]
+            offset += branch_count * 32
+            coinbase_index = struct.unpack_from("<I", payload, offset)[0]
+            block["auxpow"] = {
+                "parent_header": parent_header,
+                "parent_coinbase": parent_coinbase,
+                "coinbase_branch": branches,
+                "coinbase_index": coinbase_index,
+            }
+            offset += 4
+            break
+        if (tx_size > MAX_TX_SIZE or offset + tx_size > len(payload)):
+            raise ValueError("invalid or truncated transaction")
+        block["txs"].append(payload[offset:offset + tx_size])
+        offset += tx_size
+    if offset != len(payload) or not block["txs"]:
+        raise ValueError("invalid block transaction list")
+    return block
+
 
 # Rate limits (messages per minute per peer)
 RATE_LIMIT = {
@@ -526,7 +659,8 @@ class PeerHandler:
             raise ValueError("verack received before version")
         logger.info(f"[{self.peer_id}] verack received")
         self.node._on_peer_ready(self.peer_id)
-        await self._maybe_start_webrtc()
+        task = self.node._loop.create_task(self._maybe_start_webrtc())
+        task.add_done_callback(self._log_rtc_task_error)
 
     async def _on_ping(self, payload: bytes):
         if len(payload) >= 8:
@@ -542,25 +676,34 @@ class PeerHandler:
 
     async def _on_headers(self, payload: bytes):
         """Compact block pre-announce: peer sends headers without full txs."""
+        if len(payload) < 4:
+            raise ValueError("truncated headers message")
         count = struct.unpack("<I", payload[:4])[0]
+        if count > MAX_HEADERS or len(payload) != 4 + count * 80:
+            raise ValueError("invalid headers message length")
         offset = 4
         headers = []
-        for _ in range(min(count, 2000)):  # Bitcoin max
-            if offset + 80 > len(payload):
-                break
+        for _ in range(count):
             header = payload[offset:offset + 80]
             headers.append(header)
             offset += 80
 
-        for header_bytes in headers:
+        if headers:
             self.score.reward("block_announce", REP_REWARD_BLOCK)
-            self.node._on_new_header(self.peer_id, header_bytes)
+            self.node._on_headers_batch(self.peer_id, headers)
 
     async def _on_getblocks(self, payload: bytes):
         """Peer requests headers from a certain height."""
-        # Payload: version(4) + locator_hashes(varint + hashes) + stop_hash(32)
-        # Simplified: just send headers from our tip
-        self.node._send_headers_to(self.peer_id)
+        if len(payload) < 4 + 1 + 32:
+            raise ValueError("truncated getblocks message")
+        count, offset = _read_varint(payload, 4)
+        if count > 101 or offset + count * 32 + 32 != len(payload):
+            raise ValueError("invalid getblocks locator")
+        locators = [
+            payload[offset + index * 32:offset + (index + 1) * 32].hex()
+            for index in range(count)
+        ]
+        self.node._send_headers_to(self.peer_id, locators)
 
     async def _on_tx(self, payload: bytes):
         """Receive a transaction from a peer."""
@@ -934,6 +1077,7 @@ class P2PNode:
         self._mdns_discovery = None
         self._mdns_addrs = set()
         self._mdns_peer_addrs = {}
+        self._trusted_local_addrs = set()
         self.seed_peers = [
             (str(host), int(port)) for host, port in (seed_peers or [])
             if host and 0 < int(port) <= 65535
@@ -944,6 +1088,8 @@ class P2PNode:
             self._remember_address(host, port)
         self.mempool = {}  # {txid_hex: tx_bytes}
         self._seen_headers = set()
+        self._sync_queues = {}
+        self._sync_more = {}
         self._peer_counter = 0
         self._server = None
         self._loop = None
@@ -1010,6 +1156,26 @@ class P2PNode:
         if len(self.known_addrs) > MAX_ADDR_SIZE:
             self.known_addrs = self.known_addrs[-MAX_ADDR_SIZE:]
         return True
+
+    def add_peer(self, host, port, allow_private=False):
+        """Remember a discovered peer and attempt a connection immediately."""
+        try:
+            address = (str(host).strip().strip("[]"), int(port))
+        except (TypeError, ValueError):
+            return False
+        if not address[0] or not 0 < address[1] <= 65535:
+            return False
+        added = self._remember_address(*address)
+        if allow_private:
+            self._trusted_local_addrs.add(address)
+        if self._loop and self._loop.is_running():
+            if (not self._has_connection_to(address)
+                    and (address in self._trusted_local_addrs
+                         or self._may_dial_advertised(*address))):
+                self._loop.call_soon_threadsafe(
+                    lambda: self._loop.create_task(self._connect_to(address))
+                )
+        return added
 
     def _erepr_addresses(self):
         addresses = []
@@ -1294,6 +1460,7 @@ class P2PNode:
             if (
                 address not in self.seed_peers
                 and address not in self._mdns_addrs
+                and address not in self._trusted_local_addrs
                 and not self._may_dial_advertised(*address)
             ):
                 continue
@@ -1322,8 +1489,7 @@ class P2PNode:
         """Peer completed handshake."""
         peer = self.peers.get(peer_id)
         if peer:
-            # Send our current tip header
-            self._send_headers_to(peer_id)
+            self._request_blocks_from(peer_id)
             # Start EREPR discovery as soon as the protocol handshake completes.
             self._send_erepr_to(
                 peer_id,
@@ -1334,6 +1500,8 @@ class P2PNode:
 
     def _on_peer_disconnected(self, peer_id):
         """Peer disconnected."""
+        self._sync_queues.pop(peer_id, None)
+        self._sync_more.pop(peer_id, None)
         self.peers.pop(peer_id, None)
         logger.info(f"[{peer_id}] disconnected, peers={len(self.peers)}")
 
@@ -1519,6 +1687,82 @@ class P2PNode:
         # validated ChainStore decide whether it can advance the tip.
         self._request_block(peer_id, block_hash)
 
+    def _on_headers_batch(self, peer_id, headers):
+        """Queue a contiguous header batch and fetch its blocks in order."""
+        self._sync_queues[peer_id] = list(headers)
+        self._sync_more[peer_id] = len(headers) == MAX_HEADERS
+        self._request_next_sync_block(peer_id)
+
+    def _request_next_sync_block(self, peer_id):
+        queue_for_peer = self._sync_queues.get(peer_id)
+        if queue_for_peer is None:
+            return
+        while queue_for_peer:
+            header = queue_for_peer[0]
+            block_hash = sha256d(header).hex()
+            if self.chain_store.getblock(block_hash):
+                queue_for_peer.pop(0)
+                continue
+            previous_hash = header[4:36].hex()
+            if self.chain_store.getblock(previous_hash) is None:
+                logger.warning(
+                    "[%s] cannot sync header %s: parent %s is unavailable",
+                    peer_id, block_hash[:16], previous_hash[:16],
+                )
+                self._sync_queues.pop(peer_id, None)
+                self._sync_more.pop(peer_id, None)
+                return
+            bits = struct.unpack_from("<I", header, 72)[0]
+            if int.from_bytes(sha256d(header), "big") > gf.bits_to_target(bits):
+                peer = self.peers.get(peer_id)
+                if peer:
+                    peer.score.penalize("invalid_pow", REP_PENALTY_INVALID)
+                self._sync_queues.pop(peer_id, None)
+                self._sync_more.pop(peer_id, None)
+                return
+            self._seen_headers.add(block_hash)
+            self._request_block(peer_id, block_hash)
+            return
+
+        request_more = self._sync_more.pop(peer_id, False)
+        self._sync_queues.pop(peer_id, None)
+        if request_more:
+            self._request_blocks_from(peer_id)
+
+    def _request_blocks_from(self, peer_id):
+        tip_height = self.chain_store.getblockcount()
+        tip_hash = self.chain_store.getbestblockhash()
+        get_block_by_height = getattr(self.chain_store, "getblockbyheight", None)
+        if tip_height < 0 or not tip_hash or not callable(get_block_by_height):
+            return
+        locator = []
+        height = tip_height
+        step = 1
+        while height > 0:
+            record = get_block_by_height(height)
+            if not record:
+                break
+            locator.append(bytes.fromhex(record["hash"]))
+            if len(locator) >= 10:
+                step *= 2
+            height = max(0, height - step)
+        genesis = get_block_by_height(0)
+        if genesis:
+            genesis_hash = bytes.fromhex(genesis["hash"])
+            if not locator or locator[-1] != genesis_hash:
+                locator.append(genesis_hash)
+        if not locator:
+            return
+        payload = struct.pack("<i", 1) + bytes([len(locator)]) + b"".join(locator)
+        payload += b"\x00" * 32
+        peer = self.peers.get(peer_id)
+        if peer and self._loop and self._loop.is_running():
+            self._loop.call_soon_threadsafe(
+                lambda p=peer, msg=payload: self._loop.create_task(
+                    p._send("getblocks", msg)
+                )
+            )
+
     def _on_new_tx(self, peer_id, tx_bytes):
         """Peer relayed a new transaction."""
         txid = gf.txid(tx_bytes).hex()
@@ -1541,37 +1785,19 @@ class P2PNode:
         """Peer sent a full block."""
         peer = self.peers.get(peer_id)
         try:
-            if not isinstance(payload, bytes) or not 80 <= len(payload) <= MAX_BLOCK_SIZE:
-                raise ValueError("invalid block payload size")
+            block = _parse_block_payload(payload)
             header = payload[:80]
-            version = struct.unpack_from("<I", header, 0)[0]
-            prev = header[4:36]
-            merkle = header[36:68]
-            timestamp, bits, nonce = struct.unpack_from("<III", header, 68)
-            txs = []
-            offset = 80
-            while offset < len(payload):
-                if offset + 4 > len(payload):
-                    raise ValueError("truncated transaction length")
-                tx_size = struct.unpack_from("<I", payload, offset)[0]
-                offset += 4
-                if tx_size == 0 or tx_size > MAX_TX_SIZE or offset + tx_size > len(payload):
-                    raise ValueError("invalid or truncated transaction")
-                txs.append(payload[offset:offset + tx_size])
-                offset += tx_size
-            if not txs:
-                raise ValueError("block has no transactions")
-            block = {
-                "version": version, "prev": prev.hex(),
-                "merkle": merkle.hex(), "time": timestamp,
-                "bits": bits, "nonce": nonce, "txs": txs,
-            }
             result, error = self.chain_store.submitblock(block)
             if error:
-                self._seen_headers.discard(sha256d(header).hex())
+                block_hash = sha256d(header).hex()
+                self._seen_headers.discard(block_hash)
+                self._sync_queues.pop(peer_id, None)
+                self._sync_more.pop(peer_id, None)
                 logger.warning("[%s] rejected block: %s", peer_id, error)
                 if peer and "must extend the validated active-chain tip" not in error:
                     peer.score.penalize("invalid_block", REP_PENALTY_INVALID)
+                elif peer:
+                    self._request_blocks_from(peer_id)
                 return
             if peer:
                 peer.score.blocks_received += 1
@@ -1580,6 +1806,7 @@ class P2PNode:
                         result["hash"][:16], result["height"])
             self.mempool.clear()
             self._relay_header(header)
+            self._request_next_sync_block(peer_id)
         except (KeyError, TypeError, ValueError, struct.error) as exc:
             if peer:
                 peer.score.penalize("malformed_block", REP_PENALTY_INVALID)
@@ -1587,6 +1814,8 @@ class P2PNode:
                            peer_id, len(payload) if isinstance(payload, bytes) else 0, exc)
             if isinstance(payload, bytes) and len(payload) >= 80:
                 self._seen_headers.discard(sha256d(payload[:80]).hex())
+            self._sync_queues.pop(peer_id, None)
+            self._sync_more.pop(peer_id, None)
 
     def _on_new_addrs(self, peer_id, payload):
         """Peer announced known addresses."""
@@ -1628,26 +1857,49 @@ class P2PNode:
     # Outgoing relay
     # -----------------------------------------------------------------------
 
-    def _send_headers_to(self, peer_id):
-        """Send our current tip header to a peer."""
-        tip_hash = self.chain_store.getbestblockhash()
-        if not tip_hash:
-            return
-        tip = self.chain_store.getblock(tip_hash)
-        if not tip:
-            return
+    def _send_headers_to(self, peer_id, locator_hashes=None):
+        """Send a header announcement or a bounded range after a locator."""
+        if locator_hashes is None:
+            tip_hash = self.chain_store.getbestblockhash()
+            tip = self.chain_store.getblock(tip_hash) if tip_hash else None
+            records = [tip] if tip else []
+        else:
+            with self.chain_store.lock:
+                common_height = -1
+                for block_hash in locator_hashes:
+                    block = self.chain_store.by_hash.get(block_hash)
+                    if block is None and isinstance(block_hash, str):
+                        block = self.chain_store.by_hash.get(block_hash.lower())
+                    if (block is not None
+                            and self.chain_store.by_height.get(
+                                block["height"], {}
+                            ).get("hash") == block["hash"]):
+                        common_height = block["height"]
+                        break
+                start_height = common_height + 1
+                end_height = min(
+                    self.chain_store.tip_height + 1, start_height + MAX_HEADERS
+                )
+                records = [
+                    self.chain_store.by_height[height]
+                    for height in range(start_height, end_height)
+                    if height in self.chain_store.by_height
+                ]
 
-        # Build header bytes
-        header = gf.ser_header(
-            tip["version"],
-            bytes.fromhex(tip["prev"]) if isinstance(tip["prev"], str) else tip["prev"],
-            bytes.fromhex(tip["merkle"]) if isinstance(tip["merkle"], str) else tip["merkle"],
-            tip["time"],
-            int(tip["bits"], 16) if isinstance(tip["bits"], str) else tip["bits"],
-            tip["nonce"]
-        )
-        # Prepend count
-        payload = struct.pack("<I", 1) + header
+        headers = []
+        for record in records:
+            bits = record["bits"]
+            if isinstance(bits, str):
+                bits = int(bits, 16)
+            headers.append(gf.ser_header(
+                record["version"],
+                bytes.fromhex(record["prev"]) if isinstance(record["prev"], str)
+                else record["prev"],
+                bytes.fromhex(record["merkle"]) if isinstance(record["merkle"], str)
+                else record["merkle"],
+                record["time"], bits, record["nonce"],
+            ))
+        payload = struct.pack("<I", len(headers)) + b"".join(headers)
         peer = self.peers.get(peer_id)
         if peer:
             self._loop.call_soon_threadsafe(
@@ -1673,19 +1925,7 @@ class P2PNode:
         """Send a full block to a peer."""
         peer = self.peers.get(peer_id)
         if peer and block.get("txs"):
-            # Serialize block as header + txs
-            header = gf.ser_header(
-                block["version"],
-                bytes.fromhex(block["prev"]) if isinstance(block["prev"], str) else block["prev"],
-                bytes.fromhex(block["merkle"]) if isinstance(block["merkle"], str) else block["merkle"],
-                block["time"],
-                int(block["bits"], 16) if isinstance(block["bits"], str) else block["bits"],
-                block["nonce"]
-            )
-            payload = header
-            for tx_hex in block["txs"]:
-                tx_bytes = bytes.fromhex(tx_hex) if isinstance(tx_hex, str) else tx_hex
-                payload += struct.pack("<I", len(tx_bytes)) + tx_bytes
+            payload = _serialize_block_payload(block)
             self._loop.call_soon_threadsafe(
                 lambda p=peer: self._loop.create_task(p._send("block", payload))
             )

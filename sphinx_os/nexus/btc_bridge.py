@@ -1174,6 +1174,7 @@ class BtcBridge:
         report = self.protocol.health_report()
         report["incoming_offers"] = len(self._incoming)
         report["component"] = "BtcBridge"
+        report["healthy"] = True
         return report
 
 

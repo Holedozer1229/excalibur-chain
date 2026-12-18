@@ -38,7 +38,11 @@ rosetta-cli check:data \
 ### 3. Deploy Rosetta Server
 
 ```bash
-rosetta-server --config coinbase/rosetta-config.json
+# Direct python execution
+python rosetta_server.py --config coinbase/rosetta-config.json --port 8080
+
+# Or via unified AetherionEXCAL binary
+AetherionEXCAL rosetta --config coinbase/rosetta-config.json --port 8080
 ```
 
 ## Network Summary

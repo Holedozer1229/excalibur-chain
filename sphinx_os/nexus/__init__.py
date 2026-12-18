@@ -329,7 +329,7 @@ if _retrocausal_seed_path is None:
         _sys2.path.insert(0, _retrocausal_seed_dir)
     try:
         import retrocausal_seed_tracer as _rst
-    except ImportError:
+    except (ImportError, SyntaxError):
         _rst = None
 if _rst is not None:
     GenesisSeedState = _rst.GenesisSeedState

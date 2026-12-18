@@ -6,7 +6,8 @@ The known solution is p = 2083237931. Are there other primes that produce
 the same target h = 543854440 with the same generator g=2 and exponent x=2083236893?
 """
 
-import math
+
+
 import time
 
 GENESIS_NONCE = 2083236893

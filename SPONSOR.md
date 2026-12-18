@@ -10,12 +10,12 @@ block, it pays your lock and seals your tag. Delivery needs no trust:
 the block either carries your lock and tag or it doesn't, and anyone
 can check with `genealogy_verify.py` in under ten seconds.
 
-What you are buying is permanence with a pedigree: a position in a
-chain anchored to Bitcoin block 968,698, whose lineage is
-countersigned back to the Bitcoin genesis header by hash-only
-(Trifold) signatures — sealed under proof-of-work that anyone can
-audit. What you are **not** buying is an investment: EXCAL has no
-market and no price today, and no return is promised or implied.
+What you are buying is permanence with a pedigree: a position in the
+EXCAL chain anchored to Bitcoin block 968,698. The repository does not
+currently provide a verified Trifold signature chain from EXCAL back to
+the Bitcoin genesis header; coinbase marker text alone is not signature
+proof. What you are **not** buying is an investment: EXCAL has no market
+and no price today, and no return is promised or implied.
 
 ## How it works
 

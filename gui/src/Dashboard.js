@@ -4,6 +4,7 @@ import './Dashboard.css';
 const RPC_URL = process.env.REACT_APP_RPC_URL || '/rpc';
 const GAME_STATS_URL = process.env.REACT_APP_GAME_STATS_URL || '/game-api/api/game/stats';
 const REFRESH_INTERVAL = 10000;
+const STARTUP_REFRESH_INTERVAL = 1000;
 
 async function rpc(method) {
   if (window.electronAPI?.rpc) return window.electronAPI.rpc(method);
@@ -63,12 +64,45 @@ function SectionTitle({ eyebrow, title, children }) {
   return <div className="section-title"><div><p className="eyebrow">{eyebrow}</p><h2>{title}</h2></div>{children}</div>;
 }
 
+function StartupProgress({ startup }) {
+  const progress = Math.max(0, Math.min(100, Math.round(Number(startup.progress) || 0)));
+  const blockProgress = startup.current != null && startup.total != null
+    ? ` · Block ${number(startup.current)} of ${number(startup.total)}`
+    : '';
+
+  return (
+    <section className="startup-progress" aria-labelledby="startup-progress-title">
+      <div className="startup-progress-heading">
+        <div>
+          <p className="eyebrow">NODE COLD START</p>
+          <p className="startup-progress-message" id="startup-progress-title" aria-live="polite">
+            {startup.message || 'Starting node'}{blockProgress}
+          </p>
+        </div>
+        <strong>{progress}%</strong>
+      </div>
+      <div
+        className="startup-progress-track"
+        role="progressbar"
+        aria-label="Node startup progress"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={progress}
+        aria-valuetext={`${progress}% complete`}
+      >
+        <span style={{ width: `${progress}%` }} />
+      </div>
+    </section>
+  );
+}
+
 export default function Dashboard() {
   const [data, setData] = useState({ metrics: null, network: null, game: null });
   const [services, setServices] = useState({ node: 'loading', game: 'loading' });
   const [updatedAt, setUpdatedAt] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
   const [version, setVersion] = useState(null);
+  const [startup, setStartup] = useState(null);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
@@ -86,6 +120,15 @@ export default function Dashboard() {
     setRefreshing(false);
   }, []);
 
+  const refreshStartup = useCallback(async () => {
+    try {
+      const progress = await rpc('getstartupstatus');
+      setStartup(progress?.status === 'starting' ? progress : null);
+    } catch {
+      setStartup(null);
+    }
+  }, []);
+
   useEffect(() => {
     refresh();
     const timer = window.setInterval(refresh, REFRESH_INTERVAL);
@@ -93,7 +136,24 @@ export default function Dashboard() {
     return () => window.clearInterval(timer);
   }, [refresh]);
 
+  useEffect(() => {
+    if (services.node === 'online' && startup?.status !== 'starting') return undefined;
+    let cancelled = false;
+    let timer;
+    const poll = async () => {
+      await refreshStartup();
+      if (!cancelled) timer = window.setTimeout(poll, STARTUP_REFRESH_INTERVAL);
+    };
+    poll();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [refreshStartup, services.node, startup?.status]);
+
   const nodeOnline = services.node === 'online';
+  const nodeStarting = startup?.status === 'starting';
+  const nodeLoading = services.node === 'loading' || nodeStarting;
   const hash = data.metrics?.chain_hash;
   const rawHashrate = Number(data.metrics?.hashrate_estimate);
   const hashrate = Number.isFinite(rawHashrate)
@@ -112,7 +172,7 @@ export default function Dashboard() {
         </a>
         <nav aria-label="Dashboard sections"><a className="selected" href="#overview">Overview</a><a href="#network">Network</a><a href="#activity">Activity</a></nav>
         <div className="topbar-actions">
-          <Status online={nodeOnline} loading={services.node === 'loading'}>{nodeOnline ? 'Node online' : services.node === 'loading' ? 'Connecting' : 'Node offline'}</Status>
+          <Status online={nodeOnline} loading={nodeLoading}>{nodeOnline ? 'Node online' : nodeStarting ? 'Node starting' : services.node === 'loading' ? 'Connecting' : 'Node offline'}</Status>
           <button className="refresh-button" onClick={refresh} disabled={refreshing} type="button"><span className={refreshing ? 'refresh-symbol spinning' : 'refresh-symbol'} aria-hidden="true">&#8635;</span>{refreshing ? 'Refreshing' : 'Refresh'}</button>
         </div>
       </header>
@@ -129,8 +189,10 @@ export default function Dashboard() {
           <div className="hero-ring ring-a" /><div className="hero-ring ring-b" />
         </section>
 
+        {nodeStarting && <StartupProgress startup={startup} />}
+
         <section className="dashboard-section">
-          <SectionTitle eyebrow="CHAIN" title="Chain health"><Status online={nodeOnline} loading={services.node === 'loading'}>{nodeOnline ? 'Connected' : 'Waiting for node'}</Status></SectionTitle>
+          <SectionTitle eyebrow="CHAIN" title="Chain health"><Status online={nodeOnline} loading={nodeLoading}>{nodeOnline ? 'Connected' : nodeStarting ? 'Starting' : 'Waiting for node'}</Status></SectionTitle>
           <div className="metric-grid">
             <StatCard label="Block height" value={number(data.metrics?.chain_height)} detail="Validated chain tip" color="purple" />
             <StatCard label="Difficulty" value={number(data.metrics?.total_difficulty, { notation: 'compact', maximumFractionDigits: 2 })} detail="Current chain difficulty" color="blue" />
@@ -141,7 +203,7 @@ export default function Dashboard() {
         </section>
 
         <section className="dashboard-section" id="network">
-          <SectionTitle eyebrow="PEER TO PEER" title="Network"><Status online={nodeOnline} loading={services.node === 'loading'}>{nodeOnline ? 'Network active' : 'No connection'}</Status></SectionTitle>
+          <SectionTitle eyebrow="PEER TO PEER" title="Network"><Status online={nodeOnline} loading={nodeLoading}>{nodeOnline ? 'Network active' : nodeStarting ? 'Starting' : 'No connection'}</Status></SectionTitle>
           <div className="network-grid">
             <div className="metric-grid network-metrics">
               <StatCard label="Connected peers" value={number(data.network?.connections)} detail="Active node connections" color="blue" />
@@ -164,7 +226,7 @@ export default function Dashboard() {
           {services.game === 'offline' && <p className="service-note">Camelot statistics appear when the Game API is running on this device.</p>}
         </section>
 
-        {!nodeOnline && <aside className="connect-note" role="status"><span className="info-mark">i</span><div><strong>Connect a local node to see live data</strong><p>Start the Excalibur node service on port 9432. This dashboard refreshes automatically when it becomes available.</p></div></aside>}
+        {!nodeOnline && !nodeStarting && <aside className="connect-note" role="status"><span className="info-mark">i</span><div><strong>Connect a local node to see live data</strong><p>Start the Excalibur node service on port 9432. This dashboard refreshes automatically when it becomes available.</p></div></aside>}
         <footer className="dashboard-footer"><span>AetherionEXCAL Network Dashboard{version ? ` · v${version}` : ''}</span><span>{updatedLabel}</span></footer>
       </main>
     </div>

@@ -5,6 +5,7 @@ Live locks (fork network, activation heights from genesis_fork.py):
   PKH    0x00 + hash160(pubkey)      active since 0 (fork) / 102 (mainnet)
   OPEN   0xff                        anyone-spend, active since lockbox
   PQH    0x02 + hash160(Trifold root)  Q-Day 25212
+  PQH2   0x07 + SHA-256(Trifold root)   100000 — STAGED
   HTLC   0x03 + hash160(descriptor)    36010
   QHTLC  0x04 + hash160(descriptor)    40040
   BRIDGE 0x05 + x-coordinate           39200
@@ -22,11 +23,12 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from genesis_fork import (qday_activation, htlc_activation,
+from genesis_fork import (qday_activation, pqh2_activation,
+                          htlc_activation,
                           qhtlc_activation, bridge_activation,
                           knot_activation)
 from txscript import (lock_pkh, lock_pkh_for_pubkey, lock_open,
-                      lock_pqh, lock_pqh_for_root,
+                      lock_pqh, lock_pqh_for_root, lock_pqh2_for_root,
                       lock_htlc, lock_htlc_for_descriptor,
                       htlc_descriptor, parse_htlc_descriptor,
                       lock_qhtlc, lock_qhtlc_for_descriptor,
@@ -46,6 +48,8 @@ LOCKS = [
     ("open", 0xFF, "OPEN — anyone-spend (no key)", lambda: 0),
     ("pqh", 0x02, "PQH — hash160(Trifold root), hash-only spend",
      qday_activation),
+    ("pqh2", 0x07, "PQH2 — SHA-256(Trifold root), hash-only spend (staged)",
+     pqh2_activation),
     ("htlc", 0x03, "HTLC — hash+time lock, ECDSA claim/refund",
      htlc_activation),
     ("qhtlc", 0x04, "QHTLC — hash-only HTLC, Trifold claim/refund",
@@ -77,7 +81,7 @@ def parse_lock_hex(s: str) -> bytes:
         raw = bytes.fromhex(s)
     except ValueError:
         raise ValueError("lock must be hex")
-    if len(raw) == 21 and lock_type(raw) is not None:
+    if len(raw) in (21, 33) and lock_type(raw) is not None:
         return raw
     if len(raw) == 20:
         return lock_pkh(raw)
@@ -96,6 +100,10 @@ def open_lock() -> bytes:
 
 def pqh_lock_for_root(root: bytes) -> bytes:
     return lock_pqh_for_root(root)
+
+
+def pqh2_lock_for_root(root: bytes) -> bytes:
+    return lock_pqh2_for_root(root)
 
 
 def htlc_lock(secret: bytes, claim_pub: bytes, refund_pub: bytes,

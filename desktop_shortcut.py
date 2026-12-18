@@ -214,7 +214,7 @@ def register_uninstall() -> bool:
         
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, key_path) as key:
             winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, "AetherionEXCAL")
-            winreg.SetValueEx(key, "DisplayVersion", 0, winreg.REG_SZ, "3.1.2")
+            winreg.SetValueEx(key, "DisplayVersion", 0, winreg.REG_SZ, "3.1.3")
             winreg.SetValueEx(key, "Publisher", 0, winreg.REG_SZ, "Aetherion Oracle")
             winreg.SetValueEx(key, "InstallLocation", 0, winreg.REG_SZ, install_dir)
             # Note: UninstallString requires the actual uninstaller from Inno Setup

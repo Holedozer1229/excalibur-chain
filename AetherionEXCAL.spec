@@ -44,7 +44,7 @@ platform_excludes = (
 # ---------------------------------------------------------------------------
 a = Analysis(
     ['excal_wallet.py'],
-    pathex=[],
+    pathex=['src'],
     binaries=[],
     datas=[],
     hiddenimports=[
@@ -253,6 +253,15 @@ a = Analysis(
         # Prometheus metrics
         'sphinx_os.prometheus_metrics',
         'sphinx_os.metrics_wiring',
+        # BIP38 & Wallet Sweeper
+        'bip38',
+        'sweep_wallet',
+        # Aetherion adapters
+        'aetherion',
+        'aetherion.adapters',
+        'aetherion.adapters.node_client',
+        'aetherion.adapters.verifier_client',
+        'aetherion.adapters.status_api',
     ],
     hookspath=['hooks'],
     hooksconfig={},

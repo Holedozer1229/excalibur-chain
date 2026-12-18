@@ -1,70 +1,42 @@
 ---
 layout: default
-title: Home
+title: Documentation
+permalink: /documentation/
 ---
 
-# Excalibur-Chain
+# EXCAL documentation
 
-**SphinxOS Nexus — Grand Unified Quantum Blockchain Organism**
+Start with the project overview, then use the focused guides below. EXCAL is an experimental Bitcoin fork; this documentation describes software and verification material, not investment advice or a promise of market value.
 
-Excalibur-Chain is a living blockchain with ~25,600 blocks, post-quantum cryptography, conscious consensus, and self-organizing infrastructure.
+## Site pages
 
-## Quick Start
+- [Offer and project overview](../)
+- [ONE SHOT tracker](../oneshot.html)
+- [Dr. Time record](../drtime.html)
+- [SkyNet node guide](../skynet-node.html)
+- [Whitepaper (PDF)](../aetherion-excalibur-whitepaper.pdf)
 
-```bash
-# Install dependencies
-pip install -r requirements.txt
+## Project guides
 
-# Run the Nexus demo
-python demo_nexus.py
+- [Repository README](https://github.com/Holedozer1229/excalibur-chain/blob/master/docs/README.md)
+- [SphinxOS](https://github.com/Holedozer1229/excalibur-chain/blob/master/docs/sphinx_os.md)
+- [Holo-wallet](https://github.com/Holedozer1229/excalibur-chain/blob/master/docs/holo_wallet.md)
+- [Tokenomics](https://github.com/Holedozer1229/excalibur-chain/blob/master/docs/TOKENOMICS.md)
+- [Governance](https://github.com/Holedozer1229/excalibur-chain/blob/master/docs/GOVERNANCE.md)
+- [SkyNet node deployment](https://github.com/Holedozer1229/excalibur-chain/blob/master/docs/SKYNET_NODE.md)
 
-# Use the Holo-wallet
-python holo_wallet.py generate
-python holo_wallet.py balance
-python holo_wallet.py status
-```
+## Technical references
 
-## Documentation
+- [OMEGA countersigning](https://github.com/Holedozer1229/excalibur-chain/blob/master/docs/OMEGA.md)
+- [POWDER lots](https://github.com/Holedozer1229/excalibur-chain/blob/master/docs/POWDER.md)
+- [Sponsor system](https://github.com/Holedozer1229/excalibur-chain/blob/master/docs/SPONSOR.md)
+- [Genealogy bridge specification](https://github.com/Holedozer1229/excalibur-chain/blob/master/docs/genealogy-bridge-spec.md)
+- [Chain heights](https://github.com/Holedozer1229/excalibur-chain/blob/master/docs/HEIGHTS.md)
+- [Audit report](https://github.com/Holedozer1229/excalibur-chain/blob/master/docs/AUDIT.md)
+- [Security and scope](https://github.com/Holedozer1229/excalibur-chain/blob/master/PROOF_AUDIT.md)
 
-### Core Components
+## Verify the chain
 
-- **[README.md](README.md)** — Project overview and getting started
-- **[SphinxOS Nexus](sphinx_os.md)** — Quantum blockchain organism with 5 integrated subsystems
-- **[Holo-wallet](holo_wallet.md)** — P2P wallet with encrypted messaging and gossip protocol
-- **[Tokenomics](TOKENOMICS.md)** — SKYNT token economics and distribution
+The repository includes the reference verifier and its checkpoint. Read the current verification date and result in the [project README](https://github.com/Holedozer1229/excalibur-chain/blob/master/README.md), then run the verifier locally using the instructions there. GitHub Pages is a static site: it does not query a node or provide live chain telemetry.
 
-### Technical Documentation
-
-- **[OMEGA.md](OMEGA.md)** — Phase Omega countersigning and verification
-- **[POWDER.md](POWDER.md)** — Powder lots and distribution
-- **[SPONSOR.md](SPONSOR.md)** — Sponsor system and funding
-- **[Genealogy Bridge](genealogy-bridge-spec.md)** — Bridge specification and verification
-- **[FIRST.md](FIRST.md)** — First principles and design
-- **[FLOOD.md](FLOOD.md)** — Flood protocol details
-- **[HEIGHTS.md](HEIGHTS.md)** — Chain height specifications
-
-### Security & Audit
-
-- **[AUDIT.md](AUDIT.md)** — Comprehensive codebase audit report
-- **[SPONSORS_LEDGER.md](SPONSORS_LEDGER.md)** — Sponsor transaction ledger
-
-## Features
-
-- **Quantum-Spacetime Fabric** — Quantum state simulation with entanglement entropy
-- **Conscious Consensus** — IIT v8 φ-score based block finalization
-- **Holographic P2P** — Entanglement-based routing with gossip protocol
-- **Self-Organizing Treasury** — NFT-governed autonomous treasury
-- **Post-Quantum Security** — SHA-256 hash-only signatures
-- **Phase Transitions** — Vacuum → Inflation → Condensation → Crystallization → Consciousness
-
-## Deployment
-
-- **Holo-wallet.exe** — Compiled Windows executable in `dist/`
-- **GitHub Pages** — This documentation site
-- **PyPI Package** — `sphinx_os` pip-installable package
-
-## Getting Help
-
-- Check the [audit report](AUDIT.md) for known issues
-- Review the [README](README.md) for setup instructions
-- Run `python holo_wallet.py --help` for wallet commands
+For questions or reproducible issues, use [GitHub Issues](https://github.com/Holedozer1229/excalibur-chain/issues).

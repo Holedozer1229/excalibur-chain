@@ -12,9 +12,11 @@ header of Bitcoin bad block 74638 — the block whose overflow transaction
 184,467,440,737.09551616 BTC out of nothing, before Satoshi's fix five hours
 later.
 
-**Lineage:** Bitcoin genesis header ← fork block 25344 (Dr. Time, root
-`65ef9c66…`) ← fork block 25351 (PQ-CHAIN, root `fc4a1de9…`) ← **this
-signature over the bad-block header** (root `7083fbeb…`).
+**Local marker context (not a verified signature lineage):** the local
+chain records at heights 25,344 and 25,351 contain coinbase text claiming
+roots `65ef9c66…` and `fc4a1de9…`. Those markers do not contain or verify
+Trifold signatures and do not establish a cryptographic link to Bitcoin
+genesis. The signature described here is over the bad-block header only.
 
 The novelty is the arrangement; security is SHA-256 preimage resistance
 only.
@@ -66,9 +68,11 @@ This is a **countersignature by the Excalibur Trifold key**. It is:
   signature authenticated by a ternary Merkle tree; its security is SHA-256
   preimage resistance only.
 
-What it *is*: a descendant chain countersigning the strangest block in
-Bitcoin's history, hash-only, verifiable by anyone with the bundle and the
-public header. The arrangement and the moment are the point.
+What it *is*: a Trifold signature over the specified historical block header,
+verifiable by anyone with the bundle. Local fork-chain markers record related
+text, but do not prove key lineage from Bitcoin genesis or external-chain
+inclusion. The signature is hash-only and signs only the public header. The
+arrangement and the moment are the point.
 
 ## Verify it yourself
 

@@ -69,9 +69,14 @@ class BootstrapServer:
     Supports both REST API and UDP multicast discovery.
     """
     
-    def __init__(self, port=DEFAULT_PORT, db_path=None, 
-                 multicast_group=DEFAULT_MULTICAST_GROUP,
-                 multicast_port=DEFAULT_MULTICAST_PORT):
+    def __init__(
+        self,
+        port=DEFAULT_PORT,
+        db_path=None,
+        multicast_group=DEFAULT_MULTICAST_GROUP,
+        multicast_port=DEFAULT_MULTICAST_PORT,
+        host="0.0.0.0",
+    ):
         """Initialize the bootstrap server.
         
         Args:
@@ -81,6 +86,9 @@ class BootstrapServer:
             multicast_port: UDP multicast port for LAN discovery
         """
         self.port = port
+        if not isinstance(host, str) or not host.strip():
+            raise ValueError("Bootstrap host must be a non-empty string")
+        self.host = host.strip()
         self.multicast_group = multicast_group
         self.multicast_port = multicast_port
         self.db = P2PDatabase(db_path)
@@ -138,7 +146,8 @@ class BootstrapServer:
     
     def _run_http(self):
         """Run the HTTP server."""
-        self._server = HTTPServer(("0.0.0.0", self.port), BootstrapHandler)
+        server_address = (self.host, self.port)
+        self._server = HTTPServer(server_address, BootstrapHandler)
         self._server.bootstrap_server = self
         try:
             self._server.serve_forever()

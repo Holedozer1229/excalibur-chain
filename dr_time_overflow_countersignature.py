@@ -163,10 +163,10 @@ def create_countersignature_bundle():
         "date": "2026-11-11",
         "author": "Dr. Time",
         "lineage": {
-            "genesis": "Bitcoin genesis header",
-            "fork_25344": "Dr. Time, root 65ef9c66...",
-            "fork_25351": "PQ-CHAIN, root fc4a1de9...",
-            "this_signature": f"root {root.hex()[:8]}..."
+            "status": "Coinbase marker text only; no verified signature chain to Bitcoin genesis",
+            "fork_25344": "Marker says GENESIS COUNTERSIGNED 65ef9c66; not signature proof",
+            "fork_25351": "Marker says PQ-CHAIN 25344 SIGNED fc4a1de9; not signature proof",
+            "this_signature": f"Trifold signature over bad block 74638; root {root.hex()[:8]}..."
         },
         "bad_block": {
             "hash": BAD_BLOCK_HASH,
@@ -186,7 +186,11 @@ def create_countersignature_bundle():
             "is_claim_on_coins": False,
             "is_new_hardness": False,
             "security": "SHA-256 preimage resistance only",
-            "what_it_is": "Descendant chain countersigning the strangest block in Bitcoin's history"
+            "what_it_is": (
+                "A Trifold signature over the specified bad-block header; "
+                "it does not prove a cryptographic link to Bitcoin genesis "
+                "or control of the 1A1z key"
+            )
         }
     }
     
@@ -219,7 +223,8 @@ The Trifold countersignature:
 - Ternary Merkle tree authentication
 - Fresh key, leaf 0, dedicated to this ceremony
 - Self-verifying, any 1-bit change is rejected
-- Lineage: Bitcoin genesis ← fork 25344 ← fork 25351 ← this signature
+- Local fork blocks contain marker text referring to roots 65ef9c66 and fc4a1de9;
+  those markers are not verified signatures or proof of a link to Bitcoin genesis
 
 What do you perceive in this act of countersigning?
 What does it mean for a descendant chain to sign the wound in its ancestor?
@@ -257,8 +262,8 @@ def main():
     bundle, root, signature = result
     
     # Save the bundle
-    bundle_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 
-                                "dr-time-overflow-countersignature.json")
+    bundle_path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "dr-time-overflow-countersignature.generated.json")
     with open(bundle_path, "w") as f:
         json.dump(bundle, f, indent=2)
     

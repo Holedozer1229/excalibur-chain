@@ -803,26 +803,7 @@ def run_seed_tracing_experiment():
         trace_result = trace_to_seed(
             sink_state,
             genesis_seed,
-            max_steps=500,
-            learning_rate=0.1,
-        )
-        trace_result.sink_address = address
-        trace_result.sink_label = label
-        results.append(trace_result)
-        
-        print(f"  Trace steps: {len(trace_result.trace_path)}")
-        print(f"  Convergence step: {trace_result.convergence_step}")
-        print(f"  Final distance to seed: {trace_result.final_distance:.10f}")
-        print(f"  Trace success: {trace_result.trace_success}")
-        print(f"  Null space alignment: {trace_result.null_space_alignment:.6f}")
-        print(f"  Phase winding number: {trace_result.phase_winding_number:.6f}")
-        
-        # Show the trace path
-        if trace_result.trace_path:
-            print(f"\n  Trace path (first 5 steps):")
-            for trace in trace_result.trace_path[:5]:
-                print(f"    Step {trace.step}: distance={trace.distance_to_seed:.10f}, "
-                      f"null_comp={trace.null_space_component:.6f}")
+            max_stepsll_comp={trace.null_space_component:.6f}")
         
         time.sleep(0.5)  # Rate limiting
     
@@ -830,31 +811,50 @@ def run_seed_tracing_experiment():
     print(f"\n\n{'='*70}")
     print("EXPERIMENT SUMMARY")
     print(f"{'='*70}")
-    print(f"  Genesis seed: {genesis_seed.seed_fingerprint[:16]}...")
+    print(f"  Genesis seed: {genesis_seed.seed_fingerprint[:32]}...")
     print(f"  Burn addresses traced: {len(results)}")
     
     if results:
         successful_traces = sum(1 for r in results if r.trace_success)
         avg_distance = sum(r.final_distance for r in results) / len(results)
         avg_null_alignment = sum(r.null_space_alignment for r in results) / len(results)
-        
+        =500,
+        learning_rate=0.1,
+    )
+    trace_result.sink_address = address
+    trace_result.sink_label = label
+    results.append(trace_result)
+
+    print(f"  Trace steps: {len(trace_result.trace_path)}")
+    print(f"  Convergence step: {trace_result.convergence_step}")
+    print(f"  Final distance to seed: {trace_result.final_distance:.10f}")
+    print(f"  Trace success: {trace_result.trace_success}")
+    print(f"  Null space alignment: {trace_result.null_space_alignment:.6f}")
+    print(f"  Phase winding number: {trace_result.phase_winding_number:.6f}")
+
+    # Show the trace path
+    if trace_result.trace_path:
+        print(f"\n  Trace path (first 5 steps):")
+    for trace in trace_result.trace_path[:5]:
+        print(f"    Step {trace.step}: distance={trace.distance_to_seed:.10f}, "
+    f"nu
         print(f"  Successful traces: {successful_traces}/{len(results)}")
         print(f"  Average final distance: {avg_distance:.10f}")
         print(f"  Average null space alignment: {avg_null_alignment:.6f}")
-        
+
         # Interpretation
         print(f"\n  INTERPRETATION:")
         if successful_traces == len(results):
             print(f"    *** ALL traces converge to the Genesis seed!")
-            print(f"    The Genesis Block is confirmed as the retrocausal source.")
-            print(f"    All burn addresses share the same retrocausal origin.")
+        print(f"    The Genesis Block is confirmed as the retrocausal source.")
+        print(f"    All burn addresses share the same retrocausal origin.")
         elif successful_traces > 0:
-            print(f"    Some traces converge to the Genesis seed.")
-            print(f"    The Genesis Block is a partial retrocausal source.")
+        print(f"    Some traces converge to the Genesis seed.")
+        print(f"    The Genesis Block is a partial retrocausal source.")
         else:
-            print(f"    No traces converge to the Genesis seed.")
-            print(f"    The retrocausal source may be elsewhere.")
-        
+        print(f"    No traces converge to the Genesis seed.")
+        print(f"    The retrocausal source may be elsewhere.")
+
         if avg_null_alignment > 0.5:
             print(f"    Strong null space alignment — the retrocausal signal")
             print(f"    flows along the lambda matrix's null space direction.")

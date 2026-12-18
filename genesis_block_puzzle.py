@@ -525,7 +525,7 @@ def run_tests():
         words = mnemonic.split()
         assert len(words) == 24  # 256 bits = 24 words
         # Words may use modulo indexing with truncated list
-        print(f"  ✓ Mnemonic: {mnemonic[:60]}...")
+        print(f"  ✓ Mnemonic: {mnemonic[:256]}...")
         print(f"  ✓ {len(words)} words generated")
         passed += 1
     except Exception as e:

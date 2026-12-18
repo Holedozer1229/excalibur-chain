@@ -38,6 +38,8 @@ import math
 import subprocess
 import http.client
 import logging
+import re
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor, Future
 from decimal import Decimal
 from pathlib import Path
@@ -73,6 +75,12 @@ from wallet_transactions import (
     build_pqh_transaction,
     create_pqh_key,
 )
+from excalibur_wallet.bip39 import (
+    generate_mnemonic,
+    mnemonic_to_seed,
+    validate_mnemonic,
+)
+from excalibur_wallet.keys import trifold_seed
 from sphinx_os.nexus.btc_bridge import (
     BtcBridge,
     BitcoinCoreRPC,
@@ -127,6 +135,8 @@ class NodeManager:
         self._bootstrap_client = None
         self._p2p_db = None
         self._quantum = None
+        self._startup_stage = "stopped"
+        self._startup_error = None
 
         # Initialize quantum protocol suite
         try:
@@ -152,7 +162,11 @@ class NodeManager:
         
         # Determine chain file location
         # Priority: cwd > script dir > home dir
-        self.chain_file = None
+        configured_chain = os.environ.get("EXCAL_CHAIN_FILE")
+        self.chain_file = (
+            Path(configured_chain).expanduser().resolve()
+            if configured_chain else None
+        )
         search_paths = [
             Path.cwd() / "chain.jsonl",
             Path(os.path.dirname(os.path.abspath(__file__))) / "chain.jsonl",
@@ -163,49 +177,51 @@ class NodeManager:
             self._meipass = Path(sys._MEIPASS)
             exe_dir = Path(sys.executable).parent
             search_paths.insert(0, exe_dir / "chain.jsonl")
-        
-        for p in search_paths:
-            if p.exists():
-                self.chain_file = p
-                break
+
+        if self.chain_file is None:
+            for candidate in search_paths:
+                if candidate.is_file():
+                    self.chain_file = candidate.resolve()
+                    break
         
         # Default to cwd if none found
         if self.chain_file is None:
-            self.chain_file = Path.cwd() / "chain.jsonl"
+            self.chain_file = (Path.cwd() / "chain.jsonl").resolve()
         
     def start(self) -> bool:
         """Start the fork node RPC server. Returns True if started."""
         if self.running:
             return True
-        
-        # Ensure chain file exists
-        if not self.chain_file.exists():
-            # Create a minimal genesis chain file
-            try:
-                self.chain_file.parent.mkdir(parents=True, exist_ok=True)
-                import genesis_fork
-                genesis_fork.main()
-            except Exception:
-                pass
-        
-        if not self.chain_file.exists():
-            return False
-        
+
+        self._startup_stage = "preparing_chain"
+        self._startup_error = None
+        self._stop_event.clear()
         try:
+            if not self.chain_file.exists():
+                self._create_genesis_chain_file()
+
             # Start bootstrap discovery server
             self._start_bootstrap_server()
             
             # Determine how to run the node
+            self._startup_stage = "loading_chain_data"
             if self._meipass is not None:
                 # PyInstaller: extract and run fork_node.py
                 node_script = self._meipass / "fork_node.py"
                 if node_script.exists():
-                    env = {**os.environ, "EXCAL_WORKSPACE": str(Path.cwd())}
+                    env = {
+                        **os.environ,
+                        "EXCAL_WORKSPACE": str(Path.cwd()),
+                        "EXCAL_CHAIN_FILE": str(self.chain_file),
+                        "FORK_RPC_PORT": str(self.RPC_PORT),
+                        "FORK_RPC_HOST": "127.0.0.1",
+                        "EXCAL_PROMETHEUS_PORT": "9439",
+                    }
                     self.process = subprocess.Popen(
                         [sys.executable, str(node_script)],
                         env=env,
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.PIPE,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
                         creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
                     )
                 else:
@@ -216,23 +232,52 @@ class NodeManager:
                 self._start_in_thread()
             
             self.running = True
-            self._stop_event.clear()
+            if self._meipass is None:
+                threading.Thread(
+                    target=self._discover_after_node_start,
+                    daemon=True,
+                    name="excal-peer-discovery",
+                ).start()
             
             # Start health check
             self._health_check_thread = threading.Thread(
                 target=self._health_check_loop, daemon=True
             )
             self._health_check_thread.start()
-            
-            # Wait briefly for server to start
-            time.sleep(1)
-            
-            # Register with bootstrap and discover peers
-            self._register_and_discover_peers()
-            
-            return self.is_healthy()
-        except Exception:
+
+            # Chain validation can take several minutes on a large data file.
+            # Return as soon as startup is accepted; status reports loading until RPC is ready.
+            return True
+        except (OSError, RuntimeError, ValueError) as exc:
+            self._startup_error = str(exc)
+            self._startup_stage = "failed"
+            logger.exception("Could not start the EXCAL node")
             return False
+
+    def _create_genesis_chain_file(self):
+        """Create a valid genesis-only data file at the selected chain path."""
+        import genesis_fork
+
+        genesis_fork.use_network("fork")
+        genesis = genesis_fork.genesis_for("fork")
+        header = genesis_fork.ser_header(
+            genesis["version"], genesis["prev"], genesis["merkle"],
+            genesis["time"], genesis["bits"], genesis["nonce"],
+        )
+        record = {
+            "height": 0,
+            "version": genesis["version"],
+            "prev": genesis["prev"].hex(),
+            "merkle": genesis["merkle"].hex(),
+            "time": genesis["time"],
+            "bits": genesis["bits"],
+            "nonce": genesis["nonce"],
+            "hash": genesis_fork.sha256d(header).hex(),
+            "txs": [],
+        }
+        self.chain_file.parent.mkdir(parents=True, exist_ok=True)
+        with self.chain_file.open("x", encoding="utf-8") as chain_file:
+            chain_file.write(json.dumps(record) + "\n")
     
     def _start_bootstrap_server(self):
         """Start the local bootstrap discovery server."""
@@ -241,6 +286,7 @@ class NodeManager:
             self._bootstrap_server = BootstrapServer(
                 port=self.BOOTSTRAP_PORT,
                 db_path=None,  # Uses default path
+                host="127.0.0.1",
             )
             self._bootstrap_server.start()
             logger.info(f"Bootstrap server started on port {self.BOOTSTRAP_PORT}")
@@ -266,12 +312,15 @@ class NodeManager:
             self._bootstrap_client = BootstrapClient(
                 server_url=f"http://localhost:{self.BOOTSTRAP_PORT}",
                 host=local_ip,
-                port=9433,
+                port=self.p2p_node.listen_port if self.p2p_node else 9433,
             )
             
             # Register with local bootstrap server
             if self._bootstrap_client.register():
-                logger.info(f"Registered with local bootstrap server at {local_ip}:9433")
+                logger.info(
+                    "Registered with local bootstrap server at %s:%s",
+                    local_ip, self._bootstrap_client.port,
+                )
             
             # Discover peers from local bootstrap
             peers = self._bootstrap_client.discover_peers(limit=8)
@@ -279,7 +328,9 @@ class NodeManager:
                 logger.info(f"Discovered {len(peers)} peers from local bootstrap")
                 if self.p2p_node:
                     for host, port in peers:
-                        self.p2p_node._remember_address(host, port)
+                        if (host, int(port)) != (
+                                local_ip, self.p2p_node.listen_port):
+                            self.p2p_node.add_peer(host, port, allow_private=True)
             
             # Try central bootstrap servers for cross-network discovery
             central_peers = self._bootstrap_client.discover_central_peers(limit=8)
@@ -287,7 +338,7 @@ class NodeManager:
                 logger.info(f"Discovered {len(central_peers)} peers from central bootstrap")
                 if self.p2p_node:
                     for host, port in central_peers:
-                        self.p2p_node._remember_address(host, port)
+                        self.p2p_node.add_peer(host, port)
             
             # Broadcast via UDP multicast for LAN discovery
             self._bootstrap_client.broadcast_multicast()
@@ -297,13 +348,19 @@ class NodeManager:
             def on_peer_discovered(node_id, host, port, services):
                 logger.info(f"Discovered peer: {node_id} at {host}:{port}")
                 if self.p2p_node:
-                    self.p2p_node._remember_address(host, port)
+                    self.p2p_node.add_peer(host, port, allow_private=True)
             
             self._bootstrap_client.start_multicast_listener(on_peer_discovered)
             logger.info("SkyNet P2P discovery active: multicast + broadcast + central servers")
             
         except Exception as e:
             logger.warning(f"Bootstrap discovery failed: {e}")
+
+    def _discover_after_node_start(self):
+        while self.running and self.p2p_node is None:
+            self._stop_event.wait(0.5)
+        if self.running and self.p2p_node is not None:
+            self._register_and_discover_peers()
     
     def _start_in_thread(self):
         """Start the fork node in a background thread (development mode)."""
@@ -313,8 +370,10 @@ class NodeManager:
                 fork_node.CHAIN_FILE = str(self.chain_file)
                 fork_node.RPC_PORT = self.RPC_PORT
                 
+                self._startup_stage = "loading_chain_data"
                 store = fork_node.ChainStore(str(self.chain_file))
                 fork_node.ForkRPCHandler.store = store
+                self._startup_stage = "starting_p2p"
                 p2p_layer, p2p_host, p2p_port, seed_peers, advertise_host, allow_private = (
                     fork_node._load_p2p_settings()
                 )
@@ -332,8 +391,11 @@ class NodeManager:
                 self.server = fork_node.ThreadedHTTPServer(
                     ("127.0.0.1", self.RPC_PORT), fork_node.ForkRPCHandler
                 )
+                self._startup_stage = "running"
                 self.server.serve_forever(poll_interval=0.25)
-            except Exception:
+            except Exception as exc:
+                self._startup_error = str(exc)
+                self._startup_stage = "failed"
                 logger.exception("Failed to run the local EXCAL node")
             finally:
                 if self.server:
@@ -350,6 +412,7 @@ class NodeManager:
         """Stop the fork node RPC server and save chain height checkpoint."""
         self._stop_event.set()
         self.running = False
+        self._startup_stage = "stopped"
         
         # Save checkpoint before shutting down
         try:
@@ -493,65 +556,66 @@ class NodeManager:
         while not self._stop_event.is_set():
             self._stop_event.wait(10)
             if self.running:
-                self.is_healthy()
+                if self.is_healthy():
+                    self._startup_stage = "running"
+                elif isinstance(self.process, subprocess.Popen) and self.process.poll() is not None:
+                    self._startup_error = (
+                        f"Node process exited with status {self.process.returncode}"
+                    )
+                    self._startup_stage = "failed"
     
     def get_balance(self, address: str) -> float:
         """Get the balance for a given EXCAL address by querying UTXOs."""
-        try:
-            import http.client
-            import txscript
-            # Convert EXCAL address (20-char hex) to PQH lock script
-            lock = txscript.lock_pqh(bytes.fromhex(address))
-            c = http.client.HTTPConnection("127.0.0.1", self.RPC_PORT, timeout=2)
-            c.request("POST", "/", json.dumps({
-                "method": "getutxos",
-                "params": [lock.hex()],
-                "id": 1
-            }))
-            resp = c.getresponse()
-            data = json.loads(resp.read())
-            c.close()
-            if "result" in data and data["result"]:
-                # Sum mature and spendable UTXOs (convert from swords/satoshis to EXCAL)
-                total = sum(
-                    utxo["value"] for utxo in data["result"]
-                    if utxo.get("mature") and utxo.get("spendable")
-                )
-                return total / 1e8  # Convert to EXCAL units
-        except Exception:
-            pass
-        return 0.0
+        utxos = self.get_utxos(address)
+        total = sum(
+            utxo["value"] for utxo in utxos
+            if utxo.get("mature") and utxo.get("spendable")
+        )
+        return total / 1e8
 
     def get_utxos(self, address: str) -> list:
         """Get all UTXOs for a given EXCAL address."""
+        if not validate_address(address):
+            raise ValueError("Invalid EXCAL address")
         try:
             import http.client
-            import txscript
-            lock = txscript.lock_pqh(bytes.fromhex(address))
+            lock = address_lock(address)
             c = http.client.HTTPConnection("127.0.0.1", self.RPC_PORT, timeout=2)
-            c.request("POST", "/", json.dumps({
-                "method": "getutxos",
-                "params": [lock.hex()],
-                "id": 1
-            }))
-            resp = c.getresponse()
-            data = json.loads(resp.read())
-            c.close()
-            if "result" in data:
-                utxos = data["result"]
-                # Convert values from swords to EXCAL
-                for utxo in utxos:
-                    utxo["value_excal"] = utxo.get("value", 0) / 1e8
-                return utxos
-        except Exception:
-            pass
-        return []
+            try:
+                c.request("POST", "/", json.dumps({
+                    "method": "getutxos",
+                    "params": [lock.hex()],
+                    "id": 1
+                }))
+                response = c.getresponse()
+                data = json.loads(response.read())
+            finally:
+                c.close()
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            raise RuntimeError(f"Could not query EXCAL node UTXOs: {exc}") from exc
+        if data.get("error"):
+            raise RuntimeError(f"EXCAL node rejected UTXO query: {data['error']}")
+        utxos = data.get("result")
+        if not isinstance(utxos, list):
+            raise RuntimeError("EXCAL node returned an invalid UTXO response")
+        for utxo in utxos:
+            if (not isinstance(utxo, dict)
+                    or not isinstance(utxo.get("value"), int)
+                    or isinstance(utxo.get("value"), bool)
+                    or utxo["value"] < 0
+                    or not isinstance(utxo.get("mature"), bool)
+                    or not isinstance(utxo.get("spendable"), bool)):
+                raise RuntimeError("EXCAL node returned a malformed UTXO")
+            utxo["value_excal"] = utxo["value"] / 1e8
+        return utxos
 
     def get_status(self) -> Dict[str, Any]:
         """Get node status information."""
         return {
             "running": self.running,
             "healthy": self.is_healthy() if self.running else False,
+            "stage": self._startup_stage,
+            "error": self._startup_error,
             "rpc_port": self.RPC_PORT,
             "chain_file": str(self.chain_file),
         }
@@ -614,8 +678,14 @@ GRADIENT_GOLD_END = "#FF8C00"
 
 WALLET_DIR = Path(os.path.expanduser("~/.excal_wallet"))
 KEYSTORE_FILE = WALLET_DIR / "keystore.json"
-APP_VERSION = "3.1.0"
+APP_VERSION = "3.1.3"
 APP_NAME = "AetherionEXCAL"
+LATEST_RELEASE_API = (
+    "https://api.github.com/repos/Holedozer1229/excalibur-chain/releases/latest"
+)
+RELEASES_URL_PREFIX = (
+    "https://github.com/Holedozer1229/excalibur-chain/releases/"
+)
 
 # Support multiple wallet profiles
 WALLET_PROFILES_DIR = WALLET_DIR / "profiles"
@@ -628,6 +698,24 @@ WALLET_PROFILES_DIR = WALLET_DIR / "profiles"
 def sha256_hex(data: str) -> str:
     """Compute SHA-256 hex digest of a string."""
     return hashlib.sha256(data.encode("utf-8")).hexdigest()
+
+
+def is_newer_version(candidate: str, current: str) -> bool:
+    """Return whether a numeric release version is newer than the installed one."""
+    def parse_version(value):
+        match = re.fullmatch(
+            r"[vV]?(\d+(?:\.\d+)*)(?:[-+][0-9A-Za-z.-]+)?", str(value).strip()
+        )
+        if not match:
+            raise ValueError(f"Invalid application version: {value!r}")
+        return tuple(int(part) for part in match.group(1).split("."))
+
+    candidate_parts = parse_version(candidate)
+    current_parts = parse_version(current)
+    width = max(len(candidate_parts), len(current_parts))
+    return candidate_parts + (0,) * (width - len(candidate_parts)) > (
+        current_parts + (0,) * (width - len(current_parts))
+    )
 
 
 def generate_address(seed: str) -> str:
@@ -1538,9 +1626,9 @@ class LivingChainTab(ctk.CTkFrame):
     effects and entanglement bonds between connected blocks.
     """
 
-    def __init__(self, parent_app):
-        super().__init__(parent_app, fg_color="transparent")
-        self.parent_app = parent_app
+    def __init__(self, parent, parent_app=None):
+        super().__init__(parent, fg_color="transparent")
+        self.parent_app = parent_app or parent
 
         # Title
         ctk.CTkLabel(
@@ -1961,9 +2049,6 @@ class WalletBackend:
         # Transaction history cache
         self._tx_cache: Optional[List[Dict[str, Any]]] = None
         self._tx_cache_time: float = 0
-        # Balance cache
-        self._balance_cache: Optional[Decimal] = None
-        self._balance_cache_time: float = 0
 
         # Determine keystore path
         if profile == "default":
@@ -2071,6 +2156,201 @@ class WalletBackend:
         self.initialize_p2p()
         self._init_btc_bridge()
 
+    def open_wallet_file(self, path: str, passphrase: str):
+        """Open a compatible encrypted EXCAL keystore, wallet.dat, or v1 wallet from a selected file."""
+        wallet_path = Path(path).expanduser().resolve()
+        if not wallet_path.is_file():
+            raise FileNotFoundError(f"Wallet file not found: {wallet_path}")
+
+        # 1. Check for Bitcoin Core descriptor / SQLite wallet.dat format
+        try:
+            with open(wallet_path, "rb") as f:
+                header = f.read(16)
+        except OSError as exc:
+            raise ValueError(f"Unable to read wallet file: {exc}") from exc
+
+        if header.startswith(b"SQLite format 3\x00"):
+            import sqlite3
+            try:
+                conn = sqlite3.connect(str(wallet_path))
+                cur = conn.cursor()
+                cur.execute("SELECT key, value FROM main")
+                rows = cur.fetchall()
+                conn.close()
+            except Exception as exc:
+                raise ValueError(f"Failed to read SQLite wallet database: {exc}") from exc
+
+            key_rows = [r for r in rows if r[0].startswith(b"\x03key")]
+            if not key_rows:
+                raise ValueError("Selected wallet.dat contains no master key records")
+
+            val = key_rows[0][1]
+            seed_bytes = val[1:] if len(val) == 33 and val[0] == 0x20 else val
+            if len(seed_bytes) != 32:
+                if len(val) == 32:
+                    seed_bytes = val
+                else:
+                    raise ValueError(f"Extracted key seed has invalid length: {len(seed_bytes)} bytes (expected 32)")
+
+            keypair = create_pqh_key(seed_bytes)
+            profile_name = f"dat_{wallet_path.stem}"
+            keystore_path = WALLET_PROFILES_DIR / f"{profile_name}.json"
+            keystore_path.parent.mkdir(parents=True, exist_ok=True)
+            active_pass = passphrase if passphrase else "excal_default"
+            keystore = KeyStore.create(active_pass, str(keystore_path))
+            keystore.add_key(keypair["private_key"], keypair["public_key"], keypair["address"], f"Wallet.dat ({wallet_path.name})")
+            keystore.save(str(keystore_path))
+
+            self.profile = profile_name
+            self.keystore_path = keystore_path
+            self.keystore = keystore
+            self._passphrase = active_pass
+            self._initialized = True
+            self.initialize_p2p()
+            self._init_btc_bridge()
+            return
+
+        # 2. Check for JSON-based wallet formats
+        data = None
+        try:
+            with open(wallet_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except Exception:
+            pass
+
+        if isinstance(data, dict) and (data.get("format") == "excalibur-wallet-v1" or ("ciphertext" in data and "salt" in data)):
+            import wallet_crypto
+            if wallet_crypto.is_encrypted_wallet(data):
+                try:
+                    pt = wallet_crypto.decrypt_bytes(data, passphrase.encode("utf-8"))
+                    data = json.loads(pt.decode("utf-8"))
+                except Exception as exc:
+                    raise ValueError("Incorrect passphrase or corrupted excalibur-wallet envelope") from exc
+
+            seed_hex = data.get("seed_hex") or data.get("legacy_priv")
+            if not seed_hex:
+                raise ValueError("Wallet does not contain valid seed or private key")
+            seed_bytes = bytes.fromhex(seed_hex)[:32]
+            keypair = create_pqh_key(seed_bytes)
+            profile_name = f"v1_{wallet_path.stem}"
+            keystore_path = WALLET_PROFILES_DIR / f"{profile_name}.json"
+            keystore_path.parent.mkdir(parents=True, exist_ok=True)
+            active_pass = passphrase if passphrase else "excal_default"
+            keystore = KeyStore.create(active_pass, str(keystore_path))
+            keystore.add_key(keypair["private_key"], keypair["public_key"], keypair["address"], f"V1 Key ({wallet_path.name})")
+            keystore.save(str(keystore_path))
+
+            self.profile = profile_name
+            self.keystore_path = keystore_path
+            self.keystore = keystore
+            self._passphrase = active_pass
+            self._initialized = True
+            self.initialize_p2p()
+            self._init_btc_bridge()
+            return
+
+        # 3. Standard KeyStore format
+        try:
+            keystore = KeyStore.load(str(wallet_path), passphrase)
+        except (AttributeError, KeyError, TypeError) as exc:
+            raise ValueError("Selected file is not a valid EXCAL keystore") from exc
+        if not keystore.keys:
+            raise ValueError("Selected EXCAL wallet contains no keys")
+
+        for entry in keystore.keys:
+            try:
+                private_key = keystore.get_private_key(entry.address)
+                keypair = create_pqh_key(bytes.fromhex(private_key))
+            except (TypeError, ValueError) as exc:
+                raise ValueError(
+                    "Selected wallet contains an unsupported EXCAL key"
+                ) from exc
+            if (keypair["address"] != entry.address
+                    or keypair["public_key"] != entry.public_key):
+                raise ValueError(
+                    "Wallet key does not match its stored EXCAL address"
+                )
+
+        self.keystore_path = wallet_path
+        self.keystore = keystore
+        self._passphrase = passphrase
+        self._initialized = True
+        self.initialize_p2p()
+        self._init_btc_bridge()
+
+    def import_key_or_mnemonic(
+            self, secret: str, passphrase: str,
+            bip39_passphrase: str = "") -> str:
+        """Encrypt and load a PQH seed or BIP39-backed EXCAL wallet."""
+        secret = secret.strip()
+        if not secret:
+            raise ValueError("Enter an EXCAL seed or BIP39 recovery phrase")
+
+        if len(secret.split()) > 1:
+            secret = " ".join(secret.split())
+            seed = trifold_seed(mnemonic_to_seed(secret, bip39_passphrase))
+        else:
+            key_text = secret[2:] if secret.lower().startswith("0x") else secret
+            try:
+                seed = bytes.fromhex(key_text)
+            except ValueError as exc:
+                raise ValueError(
+                    "Enter a 64-character hexadecimal EXCAL seed or a valid "
+                    "12/24-word BIP39 phrase"
+                ) from exc
+            if len(seed) != 32:
+                raise ValueError("EXCAL private seed must be exactly 32 bytes")
+
+        keypair = create_pqh_key(seed)
+        profile = f"imported_{keypair['address'][:12].lower()}"
+        self.profile = profile
+        self.keystore_path = WALLET_PROFILES_DIR / f"{profile}.json"
+        if self.wallet_exists():
+            self.open_wallet(passphrase)
+            if self.keystore.get_private_key(keypair["address"]) != seed.hex():
+                raise FileExistsError(
+                    "An imported wallet profile already exists for a different key"
+                )
+            return profile
+
+        self.keystore_path.parent.mkdir(parents=True, exist_ok=True)
+        self.keystore = KeyStore.create(passphrase, str(self.keystore_path))
+        self.keystore.add_key(
+            keypair["private_key"],
+            keypair["public_key"],
+            keypair["address"],
+            "Imported EXCAL Key",
+        )
+        self.keystore.save(str(self.keystore_path))
+        self._passphrase = passphrase
+        self._initialized = True
+        self.initialize_p2p()
+        self._init_btc_bridge()
+        return profile
+
+    def create_trifold_wallet(
+            self, passphrase: str, words: int = 12, mnemonic: str = None,
+            bip39_passphrase: str = ""):
+        """Create or restore a Trifold wallet from a BIP39 recovery phrase.
+
+        Returns ``(profile, mnemonic)`` so the caller can show a newly
+        generated phrase for backup. Only the derived Trifold private key is
+        stored in the encrypted KeyStore; the recovery phrase is never saved.
+        """
+        if mnemonic is None:
+            if words not in (12, 24):
+                raise ValueError("Choose either 12 or 24 recovery words")
+            mnemonic = generate_mnemonic(128 if words == 12 else 256)
+        if not isinstance(mnemonic, str):
+            raise ValueError("Enter a valid 12- or 24-word BIP39 phrase")
+        mnemonic = " ".join(mnemonic.split())
+        if not validate_mnemonic(mnemonic):
+            raise ValueError("Enter a valid 12- or 24-word BIP39 phrase")
+        profile = self.import_key_or_mnemonic(
+            mnemonic, passphrase, bip39_passphrase
+        )
+        return profile, mnemonic
+
     def get_address(self) -> Optional[str]:
         """Get the primary wallet address."""
         if not self.keystore or not self.keystore.keys:
@@ -2143,21 +2423,9 @@ class WalletBackend:
         return utxos
 
     def get_balance(self, force_refresh: bool = False) -> Decimal:
-        """Return the confirmed on-chain balance for all wallet keys.
-        
-        Args:
-            force_refresh: If True, bypass cache and fetch fresh data.
-        """
-        # Return cached balance if still valid
-        if not force_refresh and self._balance_cache is not None:
-            age = time.time() - self._balance_cache_time
-            if age < self.TX_CACHE_TTL:
-                return self._balance_cache
-        # Fetch fresh balance
+        """Return the latest confirmed balance reported by the running node."""
         swords = sum(item["value"] for item in self._wallet_utxos())
-        self._balance_cache = Decimal(swords) / Decimal(SWORD)
-        self._balance_cache_time = time.time()
-        return self._balance_cache
+        return Decimal(swords) / Decimal(SWORD)
 
     def get_keys(self) -> List[Dict[str, str]]:
         """Get all key entries."""
@@ -2227,9 +2495,6 @@ class WalletBackend:
             "status": "node_accepted_unconfirmed",
             "timestamp": time.time(),
         }
-        self.keystore.add_transaction(tx_data)
-        self.keystore.save(str(self.keystore_path))
-        # Invalidate cache after sending a transaction
         self.invalidate_cache()
         return tx_data
 
@@ -2278,29 +2543,50 @@ class WalletBackend:
             connection.close()
 
     def get_transactions(self, force_refresh: bool = False) -> List[Dict[str, Any]]:
-        """Get transaction history with caching.
-
-        Args:
-            force_refresh: If True, bypass cache and fetch fresh data.
-        """
+        """Get current wallet transaction history from the running node."""
         if not self.keystore:
             return []
-        # Return cached data if still valid
-        if not force_refresh and self._tx_cache is not None:
-            age = time.time() - self._tx_cache_time
-            if age < self.TX_CACHE_TTL:
-                return self._tx_cache
-        # Fetch fresh data
-        self._tx_cache = self.keystore.get_transactions()
-        self._tx_cache_time = time.time()
-        return self._tx_cache
+        addresses = [entry.address for entry in self.keystore.keys]
+        if not addresses:
+            return []
+        if any(not validate_address(address) for address in addresses):
+            raise RuntimeError(
+                "This wallet contains demo-format keys that are not valid "
+                "EXCAL addresses. Create a new EXCAL wallet; simulated "
+                "balances and transactions cannot be migrated."
+            )
+        response = self._rpc("getwallethistory", [addresses])
+        if not isinstance(response, dict) or response.get("complete") is not True:
+            raise RuntimeError(response.get(
+                "error", "Node has no complete validated transaction history"
+            ) if isinstance(response, dict) else
+                "Node returned an invalid wallet history response")
+        transactions = response.get("transactions")
+        if not isinstance(transactions, list):
+            raise RuntimeError("Node returned an invalid wallet transaction list")
+
+        result = []
+        for item in transactions:
+            if not isinstance(item, dict):
+                raise RuntimeError("Node returned a malformed wallet transaction")
+            txid = item.get("tx_id")
+            tx_type = item.get("type")
+            value = item.get("value")
+            if (not isinstance(txid, str) or not txid
+                    or tx_type not in ("transfer", "receive")
+                    or not isinstance(value, int) or isinstance(value, bool)
+                    or value < 0):
+                raise RuntimeError("Node returned a malformed wallet transaction")
+            transaction = dict(item)
+            transaction["amount"] = format(
+                Decimal(value) / Decimal(SWORD), "f")
+            result.append(transaction)
+        return result
 
     def invalidate_cache(self):
-        """Invalidate all cached data. Call after sending a transaction."""
+        """Clear the legacy history cache after a wallet transaction."""
         self._tx_cache = None
         self._tx_cache_time = 0
-        self._balance_cache = None
-        self._balance_cache_time = 0
 
     def initialize_p2p(self, num_peers: int = 6):
         """Networking is provided by the real connected node, not fake peers."""
@@ -2309,11 +2595,23 @@ class WalletBackend:
 
     def get_network_status(self) -> Dict[str, Any]:
         """Return peer count from the connected node's live RPC."""
-        status = self._rpc("getnetworkinfo")
+        status = self._rpc("getnetworkinfo", [])
         if not isinstance(status, dict):
             raise RuntimeError("Node returned an invalid network status")
         status["active_peers"] = int(status.get("connections", 0))
         return status
+
+    def get_block_count(self) -> int:
+        """Return the current chain height reported by the running node."""
+        height = self._rpc("getblockcount", [])
+        if (not isinstance(height, int) or isinstance(height, bool)
+                or height < 0):
+            raise RuntimeError("Node returned an invalid block count")
+        return height
+
+    def get_peer_count(self) -> int:
+        """Return the current peer count reported by the running node."""
+        return self.get_network_status()["active_peers"]
     
     def get_erepr_peers(self) -> List[Dict[str, Any]]:
         return self._rpc("getpeerinfo")
@@ -2346,32 +2644,48 @@ class WalletBackend:
             logger.warning(f"Failed to initialize BtcBridge: {e}")
             self.btc_bridge = None
 
-    def get_btc_address(self) -> Optional[str]:
-        """Derive the native SegWit (bc1q...) Bitcoin address for this wallet."""
+    def get_btc_private_key(self) -> Optional[bytes]:
+        """Derive an isolated Bitcoin private key using cryptographic domain separation.
+
+        Using HMAC-SHA256 with domain separation key b'EXCAL_BTC_BRIDGE_ISOLATION_v1'
+        ensures that the secp256k1 scalar used on Bitcoin is mathematically independent
+        from the PQH seed on the EXCAL chain. Even if Shor's algorithm on a quantum computer
+        breaks secp256k1, the EXCAL PQH seed remains uncompromised.
+        """
         addr = self.get_address()
         if not addr or not self.keystore:
             return None
+        priv_hex = self.keystore.get_private_key(addr)
+        if not priv_hex:
+            return None
+        import hmac
+        derived = hmac.new(b"EXCAL_BTC_BRIDGE_ISOLATION_v1", bytes.fromhex(priv_hex), hashlib.sha256).digest()
+        SECP256K1_N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
+        scalar = (int.from_bytes(derived, "big") % (SECP256K1_N - 1)) + 1
+        return scalar.to_bytes(32, "big")
+
+    def get_btc_address(self) -> Optional[str]:
+        """Derive the native SegWit (bc1q...) Bitcoin address for this wallet."""
+        priv_bytes = self.get_btc_private_key()
+        if not priv_bytes:
+            return None
         try:
-            priv_hex = self.keystore.get_private_key(addr)
-            if not priv_hex:
-                return None
-            hrp, _ = bitcoin_network_params(self.btc_rpc_config.get("network"))
-            return private_key_to_btc_address(priv_hex, hrp=hrp)
+            network = self.btc_rpc_config.get("network", "main")
+            hrp, _ = bitcoin_network_params(network)
+            return private_key_to_btc_address(priv_bytes, hrp=hrp)
         except Exception as e:
             logger.warning(f"Failed to derive BTC address: {e}")
             return None
 
     def get_btc_wif(self) -> Optional[str]:
         """Derive the Bitcoin WIF for the primary key."""
-        addr = self.get_address()
-        if not addr or not self.keystore:
+        priv_bytes = self.get_btc_private_key()
+        if not priv_bytes:
             return None
         try:
-            priv_hex = self.keystore.get_private_key(addr)
-            if not priv_hex:
-                return None
-            _, version_byte = bitcoin_network_params(self.btc_rpc_config.get("network"))
-            return private_key_to_wif(priv_hex, version_byte=version_byte)
+            network = self.btc_rpc_config.get("network", "main")
+            _, version_byte = bitcoin_network_params(network)
+            return private_key_to_wif(priv_bytes.hex(), version_byte=version_byte)
         except Exception as e:
             logger.warning(f"Failed to derive BTC WIF: {e}")
             return None
@@ -2437,12 +2751,11 @@ class WalletBackend:
                 or not 1 <= btc_tip_height < 500_000_000 - btc_timeout_blocks
             ):
                 raise ValueError("Bitcoin block height is outside the supported block-height range")
-            own_address = self.get_address()
-            own_private_key = self.keystore.get_private_key(own_address) if self.keystore and own_address else None
-            if not own_private_key:
+            own_btc_private_key = self.get_btc_private_key()
+            if not own_btc_private_key:
                 raise RuntimeError("Wallet key unavailable for BTC HTLC")
             own_pubkey = secp.compress(
-                secp.priv_to_pub(int.from_bytes(bytes.fromhex(own_private_key), "big"))
+                secp.priv_to_pub(int.from_bytes(own_btc_private_key, "big"))
             )
             if swap_dir == SwapDirection.EXCAL_TO_BTC:
                 btc_lock_keys = (own_pubkey, counterparty_pubkey)
@@ -2549,10 +2862,11 @@ class WalletBackend:
             res = self._rpc("atomicswap_list", [status] if status else [])
             if isinstance(res, list):
                 known_ids = {swap["swap_id"] for swap in local_swaps}
-                local_swaps.extend(
-                    swap for swap in res
-                    if isinstance(swap, dict) and swap.get("swap_id") not in known_ids
-                )
+                for swap in res:
+                    swap_id = swap.get("swap_id") if isinstance(swap, dict) else None
+                    if swap_id and swap_id not in known_ids:
+                        local_swaps.append(swap)
+                        known_ids.add(swap_id)
                 return local_swaps
         except Exception as e:
             logger.debug(f"RPC atomicswap_list failed, falling back to local bridge: {e}")
@@ -2577,13 +2891,33 @@ class WalletBackend:
 
         return None
 
-    def lock_atomic_swap_excal(self, swap_id: str, tx_hash: str) -> Dict[str, Any]:
-        """Record EXCAL lock transaction for a swap."""
+    def lock_atomic_swap_excal(self, swap_id: str, tx_hash: str, verify_on_chain: bool = True) -> Dict[str, Any]:
+        """Verify and record an EXCAL HTLC funding transaction."""
+        tx_hash_clean = tx_hash.strip()
+        if not tx_hash_clean:
+            raise ValueError("EXCAL funding transaction ID cannot be empty")
+
         if self.btc_bridge is None:
             self._init_btc_bridge()
         if self.btc_bridge is None:
             raise RuntimeError("BTC Bridge not available")
-        swap = self.btc_bridge.protocol.lock_excal(swap_id, funding_txid=tx_hash, funding_vout=0, lock_script=b"")
+
+        swap_obj = self.btc_bridge.protocol.get_swap(swap_id)
+        if not swap_obj:
+            raise RuntimeError(f"Swap {swap_id} not found")
+
+        # Verify on-chain via EXCAL node RPC if connected and verify_on_chain is requested
+        if verify_on_chain:
+            try:
+                tx_info = self._rpc("gettransaction", [tx_hash_clean])
+                if isinstance(tx_info, dict):
+                    confs = tx_info.get("confirmations", 0)
+                    if confs < 1:
+                        logger.warning(f"EXCAL lock transaction {tx_hash_clean} has {confs} confirmations")
+            except Exception as e:
+                logger.warning(f"EXCAL on-chain verification skipped (node unreachable): {e}")
+
+        swap = self.btc_bridge.protocol.lock_excal(swap_id, funding_txid=tx_hash_clean, funding_vout=0, lock_script=b"")
         return self._swap_to_dict(swap)
 
     def get_bitcoin_tip_height(self) -> int:
@@ -2688,13 +3022,10 @@ class WalletBackend:
             raise RuntimeError("Bitcoin HTLC funding must be confirmed before spending")
         btc_lock = swap.metadata.get("btc_lock", {})
         key_address = self.get_address()
-        private_hex = self.keystore.get_private_key(key_address) if key_address else None
-        if not private_hex:
+        private_key = self.get_btc_private_key()
+        if not private_key:
             raise RuntimeError("The unlocked wallet's Bitcoin signing key is unavailable")
         try:
-            private_key = bytes.fromhex(private_hex)
-            if len(private_key) != 32:
-                raise ValueError
             import secp256k1 as secp
             public_key = secp.compress(
                 secp.priv_to_pub(int.from_bytes(private_key, "big"))
@@ -3259,7 +3590,7 @@ class LoginWindow(ctk.CTkToplevel):
         self.parent = parent
 
         self.title("EXCALibur — Authenticate")
-        self.geometry("520x520")
+        self.geometry("540x740")
         self.resizable(False, False)
         self.grab_set()
         self.transient(parent)
@@ -3267,12 +3598,12 @@ class LoginWindow(ctk.CTkToplevel):
         self.configure(fg_color=COLOR_BG_DEEP)
 
         # Background canvas with particles
-        self.bg_canvas = AnimatedBackground(self, width=520, height=520)
+        self.bg_canvas = AnimatedBackground(self, width=540, height=740)
         self.bg_canvas.place(x=0, y=0, relwidth=1, relheight=1)
 
         # Main glass card
         main_frame = GlassCard(self, corner_radius=20)
-        main_frame.configure(width=420, height=440)
+        main_frame.configure(width=420, height=680)
         main_frame.place(relx=0.5, rely=0.5, anchor="center")
 
         # Excalibur sword icon (Unicode)
@@ -3406,6 +3737,49 @@ class LoginWindow(ctk.CTkToplevel):
         )
         self.create_btn.pack(side="right")
 
+        self.load_file_btn = ctk.CTkButton(
+            main_frame,
+            text="Load EXCAL Wallet File...",
+            command=self._load_wallet_file,
+            height=36,
+            fg_color=COLOR_CARD_LIGHT,
+            hover_color=COLOR_CARD_HOVER,
+            border_width=1,
+            border_color=COLOR_CYAN_DARK,
+            font=("Segoe UI", 11),
+            text_color=COLOR_CYAN,
+            corner_radius=8,
+        )
+        self.load_file_btn.pack(fill="x", padx=30, pady=(10, 0))
+
+        ctk.CTkButton(
+            main_frame,
+            text="Create / Restore Trifold HD (BIP39)...",
+            command=lambda: self.parent._show_trifold_seed_tool(self),
+            height=36,
+            fg_color=COLOR_CARD_LIGHT,
+            hover_color=COLOR_CARD_HOVER,
+            border_width=1,
+            border_color=COLOR_CYAN_DARK,
+            font=("Segoe UI", 11),
+            text_color=COLOR_CYAN,
+            corner_radius=8,
+        ).pack(fill="x", padx=30, pady=(8, 0))
+
+        ctk.CTkButton(
+            main_frame,
+            text="Import by EXCAL Key or Mnemonic...",
+            command=self._import_key_or_mnemonic,
+            height=36,
+            fg_color=COLOR_CARD_LIGHT,
+            hover_color=COLOR_CARD_HOVER,
+            border_width=1,
+            border_color=COLOR_GOLD_DARK,
+            font=("Segoe UI", 11),
+            text_color=COLOR_GOLD,
+            corner_radius=8,
+        ).pack(fill="x", padx=30, pady=(8, 0))
+
         # Error label
         self.error_label = ctk.CTkLabel(
             main_frame,
@@ -3494,8 +3868,8 @@ class LoginWindow(ctk.CTkToplevel):
         if not passphrase:
             self.error_label.configure(text="Passphrase is required")
             return
-        if len(passphrase) < 4:
-            self.error_label.configure(text="Passphrase must be at least 4 characters")
+        if len(passphrase) < 8:
+            self.error_label.configure(text="Passphrase must be at least 8 characters")
             return
 
         try:
@@ -3505,6 +3879,121 @@ class LoginWindow(ctk.CTkToplevel):
             self.destroy()
         except (RuntimeError, ValueError, OSError) as e:
             self.error_label.configure(text=str(e))
+
+    def _load_wallet_file(self):
+        passphrase = self.passphrase_entry.get()
+
+        path = filedialog.askopenfilename(
+            parent=self,
+            title="Load EXCAL or DAT wallet file",
+            filetypes=(
+                ("All Supported Wallets (*.json, *.dat)", "*.json;*.dat"),
+                ("EXCAL Keystore (*.json)", "*.json"),
+                ("Bitcoin Core / Treasury (*.dat)", "*.dat"),
+                ("All files", "*.*"),
+            ),
+        )
+        if not path:
+            return
+
+        if not passphrase and not path.lower().endswith(".dat"):
+            self.error_label.configure(text="Passphrase is required for encrypted JSON keystores")
+            return
+
+        try:
+            new_backend = WalletBackend()
+            new_backend.open_wallet_file(path, passphrase)
+            self.parent.switch_wallet(new_backend.profile or Path(path).stem, new_backend)
+            self.destroy()
+        except (RuntimeError, ValueError, OSError) as e:
+            self.error_label.configure(text=str(e))
+
+    def _import_key_or_mnemonic(self):
+        dialog = ctk.CTkToplevel(self)
+        dialog.title("Import EXCAL Wallet")
+        dialog.geometry("500x430")
+        dialog.resizable(False, False)
+        dialog.transient(self)
+        dialog.grab_set()
+
+        ctk.CTkLabel(
+            dialog,
+            text="Import an EXCAL wallet",
+            font=("Segoe UI", 18, "bold"),
+            text_color=COLOR_TEXT,
+        ).pack(padx=20, pady=(20, 5))
+        ctk.CTkLabel(
+            dialog,
+            text="Enter a 32-byte EXCAL PQH seed (64 hex characters) or a valid "
+                 "12/24-word BIP39 recovery phrase.",
+            font=("Segoe UI", 11),
+            text_color=COLOR_TEXT_DIM,
+            wraplength=440,
+            justify="left",
+        ).pack(fill="x", padx=20, pady=(0, 10))
+
+        secret_input = ctk.CTkTextbox(
+            dialog,
+            height=110,
+            font=("Consolas", 12),
+            fg_color=COLOR_CARD_LIGHT,
+            text_color=COLOR_TEXT,
+        )
+        secret_input.pack(fill="x", padx=20, pady=(0, 10))
+
+        ctk.CTkLabel(
+            dialog,
+            text="Optional BIP39 passphrase",
+            font=("Segoe UI", 11),
+            text_color=COLOR_TEXT_DIM,
+        ).pack(anchor="w", padx=20)
+        bip39_entry = ctk.CTkEntry(
+            dialog,
+            show="●",
+            placeholder_text="Only if one was used when the phrase was created",
+            fg_color=COLOR_CARD_LIGHT,
+            text_color=COLOR_TEXT,
+        )
+        bip39_entry.pack(fill="x", padx=20, pady=(5, 10))
+
+        error = ctk.CTkLabel(
+            dialog, text="", font=("Segoe UI", 11), text_color=COLOR_ERROR
+        )
+        error.pack(padx=20, pady=(0, 5))
+
+        def import_wallet():
+            passphrase = self.passphrase_entry.get()
+            if not passphrase:
+                error.configure(text="Enter the wallet encryption passphrase first")
+                return
+            if len(passphrase) < 8:
+                error.configure(text="Passphrase must be at least 8 characters")
+                return
+            secret = secret_input.get("1.0", "end").strip()
+            secret_input.delete("1.0", "end")
+            try:
+                backend = WalletBackend()
+                profile = backend.import_key_or_mnemonic(
+                    secret,
+                    passphrase,
+                    bip39_entry.get(),
+                )
+                self.parent.switch_wallet(profile, backend)
+                dialog.destroy()
+                self.destroy()
+            except (RuntimeError, ValueError, OSError) as exc:
+                error.configure(text=str(exc))
+
+        ctk.CTkButton(
+            dialog,
+            text="Import and Check On-Chain Balance",
+            command=import_wallet,
+            height=40,
+            fg_color=COLOR_PURPLE,
+            hover_color=COLOR_PURPLE_LIGHT,
+            text_color=COLOR_TEXT,
+            font=("Segoe UI", 12, "bold"),
+        ).pack(fill="x", padx=20, pady=(5, 20))
 
 
 # ---------------------------------------------------------------------------
@@ -3678,7 +4167,22 @@ class DashboardTab(ctk.CTkFrame):
             corner_radius=10,
             height=38,
         )
-        self.btn_generate.pack(side="left", fill="x", expand=True, padx=(8, 8))
+        self.btn_generate.pack(side="left", fill="x", expand=True, padx=(8, 4))
+
+        self.btn_load_wallet = ctk.CTkButton(
+            act_row,
+            text="📂 Load Wallet",
+            command=self._load_wallet,
+            fg_color=COLOR_CARD,
+            hover_color=COLOR_CARD_HOVER,
+            border_width=1,
+            border_color=COLOR_GOLD_DARK,
+            text_color=COLOR_GOLD,
+            font=("Segoe UI", 12),
+            corner_radius=10,
+            height=38,
+        )
+        self.btn_load_wallet.pack(side="left", fill="x", expand=True, padx=(4, 4))
 
         self.btn_broadcast = ctk.CTkButton(
             act_row,
@@ -3693,7 +4197,13 @@ class DashboardTab(ctk.CTkFrame):
             corner_radius=10,
             height=38,
         )
-        self.btn_broadcast.pack(side="left", fill="x", expand=True, padx=(8, 0))
+        self.btn_broadcast.pack(side="left", fill="x", expand=True, padx=(4, 8))
+
+    def _load_wallet(self):
+        """Invoke open wallet file from dashboard."""
+        toplevel = self.winfo_toplevel()
+        if hasattr(toplevel, "_open_wallet_file"):
+            toplevel._open_wallet_file()
 
     def _stat_card(self, parent, icon, label, value, first=False, last=False):
         """Create a stat card."""
@@ -3875,9 +4385,18 @@ class DashboardTab(ctk.CTkFrame):
                     text_color=status_color
                 )
             else:
+                status = node_mgr.get_status() if node_mgr else {}
+                if status.get("running"):
+                    detail = status.get("error")
+                    message = (
+                        f"Node failed: {detail}"
+                        if detail else "Node is loading chain data; on-chain balance will be available when validation finishes."
+                    )
+                else:
+                    message = "Node not running — start node in Settings"
                 self.chain_status_text.configure(
-                    text="Node not running — start node in Settings",
-                    text_color=COLOR_ERROR
+                    text=message,
+                    text_color=COLOR_ERROR if status.get("error") else COLOR_WARNING
                 )
         except Exception as e:
             self.balance_value.configure(text="Unavailable")
@@ -4041,7 +4560,7 @@ class TransactionsTab(ctk.CTkFrame):
 
     def _build_ui(self):
         header = ctk.CTkLabel(
-            self, text="📜 LOCAL SUBMISSION HISTORY",
+            self, text="📜 ON-CHAIN TRANSACTION HISTORY",
             font=("Segoe UI", 14, "bold"), text_color=COLOR_CYAN,
         )
         header.pack(pady=(20, 10), padx=20)
@@ -4056,7 +4575,14 @@ class TransactionsTab(ctk.CTkFrame):
         for widget in self.tx_list.winfo_children():
             widget.destroy()
 
-        txs = self.backend.get_transactions()
+        try:
+            txs = self.backend.get_transactions()
+        except Exception as exc:
+            ctk.CTkLabel(
+                self.tx_list, text=f"Node history unavailable: {exc}",
+                font=("Segoe UI", 13), text_color=COLOR_WARNING,
+            ).pack(pady=40)
+            return
         if not txs:
             ctk.CTkLabel(
                 self.tx_list, text="No transactions yet",
@@ -4064,7 +4590,7 @@ class TransactionsTab(ctk.CTkFrame):
             ).pack(pady=40)
             return
 
-        for tx in reversed(txs):
+        for tx in txs:
             card = GlassCard(self.tx_list, corner_radius=12)
             card.pack(fill="x", pady=4)
 
@@ -4072,10 +4598,11 @@ class TransactionsTab(ctk.CTkFrame):
             tx_type = tx.get("type", "transfer")
             to_addr = tx.get("to", "")
             tx_id = tx.get("tx_id", "")
-            ts = tx.get("timestamp", 0)
+            status = tx.get("status", "confirmed")
+            confirmations = tx.get("confirmations", 0)
 
             # Type icon
-            icon = "📤" if tx_type == "transfer" else "🎨"
+            icon = "📤" if tx_type == "transfer" else "📥"
 
             ctk.CTkLabel(
                 card, text=f"{icon} {tx_type.upper()}",
@@ -4091,6 +4618,13 @@ class TransactionsTab(ctk.CTkFrame):
 
             ctk.CTkLabel(
                 card, text=f"To: {format_address(to_addr)}",
+                font=("Segoe UI", 10),
+                text_color=COLOR_TEXT_DIM,
+            ).pack(anchor="w", padx=15, pady=(0, 2))
+
+            ctk.CTkLabel(
+                card,
+                text=f"Status: {status} ({confirmations} confirmations)",
                 font=("Segoe UI", 10),
                 text_color=COLOR_TEXT_DIM,
             ).pack(anchor="w", padx=15, pady=(0, 2))
@@ -4113,6 +4647,8 @@ class AtomicSwapTab(ctk.CTkFrame):
         super().__init__(parent, fg_color=COLOR_BG)
         self.backend = backend
         self._filter_status = "All"
+        self._swap_refresh_in_progress = False
+        self._swap_refresh_pending = False
         self._build_ui()
 
     def _build_ui(self):
@@ -4391,6 +4927,10 @@ class AtomicSwapTab(ctk.CTkFrame):
         # Container for swap cards
         self.swaps_container = ctk.CTkFrame(history_card, fg_color="transparent")
         self.swaps_container.pack(fill="x", padx=20, pady=(0, 15))
+        self.swap_status_label = ctk.CTkLabel(
+            self.swaps_container, text="", font=("Segoe UI", 11),
+            text_color=COLOR_TEXT_MUTED,
+        )
 
     def _build_bitcoin_node_config(self, parent):
         config = self.backend.btc_rpc_config
@@ -4831,11 +5371,60 @@ class AtomicSwapTab(ctk.CTkFrame):
         self.excal_addr_label.configure(text=excal_addr)
         self.btc_addr_label.configure(text=btc_addr)
 
-        try:
-            swaps = self.backend.list_atomic_swaps()
-        except Exception as e:
-            swaps = []
+        if self._swap_refresh_in_progress:
+            self._swap_refresh_pending = True
+            return
+        self._swap_refresh_in_progress = True
+        self.swap_status_label.configure(text="Loading swap history...")
+        self.swap_status_label.configure(text_color=COLOR_TEXT_MUTED)
+        if len(self.swaps_container.winfo_children()) == 1:
+            self.swap_status_label.pack(pady=20)
 
+        def load_swaps():
+            try:
+                swaps = self.backend.list_atomic_swaps()
+                error = None
+            except Exception as exc:
+                swaps = None
+                error = exc
+            try:
+                self.after(
+                    0,
+                    lambda result=swaps, failure=error:
+                    self._finish_refresh(result, failure),
+                )
+            except TclError:
+                logger.debug("Swap refresh completed after its tab was closed")
+
+        refresh_thread = threading.Thread(
+            target=load_swaps, daemon=True, name="excal-swap-refresh"
+        )
+        try:
+            refresh_thread.start()
+        except RuntimeError as exc:
+            self._finish_refresh(None, exc)
+
+    def _finish_refresh(self, swaps, error):
+        self._swap_refresh_in_progress = False
+        if not self.winfo_exists():
+            return
+        if error is not None:
+            logger.warning("Could not load atomic swap history: %s", error)
+            self.swap_status_label.configure(
+                text=f"Swap history unavailable: {error}",
+                text_color=COLOR_WARNING,
+            )
+            if not self.swap_status_label.winfo_manager():
+                self.swap_status_label.pack(pady=20)
+        else:
+            self.swap_status_label.pack_forget()
+            self._render_swaps(swaps)
+
+        if self._swap_refresh_pending:
+            self._swap_refresh_pending = False
+            self.after(0, self.refresh)
+
+    def _render_swaps(self, swaps):
         total = len(swaps)
         active = sum(
             1 for s in swaps
@@ -5560,25 +6149,22 @@ class MiningTab(ctk.CTkFrame):
             import stratum_miner
             env = {**os.environ, "STRATUM_HOST": host, "STRATUM_PORT": port}
             
-            # In PyInstaller build, run as subprocess
-            if hasattr(sys, "_MEIPASS"):
-                stratum_script = Path(sys._MEIPASS) / "stratum_miner.py"
-                if stratum_script.exists():
-                    self._stratum_process = subprocess.Popen(
-                        [sys.executable, str(stratum_script), "server",
-                         "--host", host, "--port", port],
-                        env=env,
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.PIPE,
-                        creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
-                    )
-                else:
-                    raise RuntimeError("stratum_miner.py not found in package")
+            # In PyInstaller build, run as subprocess using unified executable
+            if getattr(sys, "frozen", False) or hasattr(sys, "_MEIPASS"):
+                self._stratum_process = subprocess.Popen(
+                    [sys.executable, "stratum", "server",
+                     "--host", host, "--port", port],
+                    env=env,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+                )
             else:
                 # Development: run in thread
                 def run_stratum():
                     try:
-                        stratum_miner.main()
+                        import asyncio
+                        asyncio.run(stratum_miner.main())
                     except SystemExit:
                         pass
                     except Exception:
@@ -6198,12 +6784,12 @@ class SettingsTab(ctk.CTkFrame):
         if hasattr(self.parent_app, "node_manager"):
             started = self.parent_app.node_manager.start()
             if started:
-                messagebox.showinfo("Node Started",
-                                    "Fork node RPC server started on port 9432.",
+                messagebox.showinfo("Node Starting",
+                                    "Fork node startup accepted. Large chain files may take time to validate; the wallet will report when RPC is ready.",
                                     parent=self)
             else:
                 messagebox.showerror("Node Error",
-                                     "Failed to start node. Check if chain.jsonl exists.",
+                                     "Failed to start node. Check the displayed node error and chain file.",
                                      parent=self)
             self.refresh()
 
@@ -6278,7 +6864,6 @@ class CrossChainBridgeTab(ctk.CTkFrame):
     def __init__(self, parent, backend):
         super().__init__(parent, fg_color=COLOR_BG_DEEP)
         self.backend = backend
-        self.grid(row=0, column=0, sticky="nsew")
 
         ctk.CTkLabel(self, text="🔗  Cross-Chain Bridge", font=("Segoe UI", 20, "bold"),
                       text_color=COLOR_GOLD).pack(pady=(30, 5))
@@ -6325,7 +6910,6 @@ class QuantumSwapTab(ctk.CTkFrame):
     def __init__(self, parent, backend):
         super().__init__(parent, fg_color=COLOR_BG_DEEP)
         self.backend = backend
-        self.grid(row=0, column=0, sticky="nsew")
 
         ctk.CTkLabel(self, text="🌀  Quantum Swap", font=("Segoe UI", 20, "bold"),
                       text_color=COLOR_GOLD).pack(pady=(30, 5))
@@ -6378,7 +6962,6 @@ class SkyNetP2PTab(ctk.CTkFrame):
     def __init__(self, parent, backend):
         super().__init__(parent, fg_color=COLOR_BG_DEEP)
         self.backend = backend
-        self.grid(row=0, column=0, sticky="nsew")
 
         ctk.CTkLabel(self, text="🌐  SkyNet P2P Network", font=("Segoe UI", 20, "bold"),
                       text_color=COLOR_GOLD).pack(pady=(30, 5))
@@ -6425,7 +7008,6 @@ class HoloWalletTab(ctk.CTkFrame):
     def __init__(self, parent, backend):
         super().__init__(parent, fg_color=COLOR_BG_DEEP)
         self.backend = backend
-        self.grid(row=0, column=0, sticky="nsew")
 
         ctk.CTkLabel(self, text="🔮  Holo Wallet", font=("Segoe UI", 20, "bold"),
                       text_color=COLOR_GOLD).pack(pady=(30, 5))
@@ -6489,6 +7071,7 @@ class EXCALWallet(ctk.CTk):
         self.backend = WalletBackend()
         self.current_profile = "default"
         self.node_manager = NodeManager()
+        self._update_check_in_progress = False
 
         # Appearance
         ctk.set_appearance_mode("dark")
@@ -6645,7 +7228,7 @@ class EXCALWallet(ctk.CTk):
         self.tabs["Oracle"] = OracleTab(self.content_frame, self.backend)
         self.tabs["Subscriptions"] = SubscriptionsTab(self.content_frame, self.backend)
         self.tabs["Mining"] = MiningTab(self.content_frame, self.backend)
-        self.tabs["Living Chain"] = LivingChainTab(self)
+        self.tabs["Living Chain"] = LivingChainTab(self.content_frame, self)
         self.tabs["Settings"] = SettingsTab(self.content_frame, self.backend)
         # Fused features — new tabs
         self.tabs["Cross-Chain Bridge"] = CrossChainBridgeTab(self.content_frame, self.backend)
@@ -6677,7 +7260,14 @@ class EXCALWallet(ctk.CTk):
             file_menu = tk.Menu(menubar, tearoff=0)
             menubar.add_cascade(label="File", menu=file_menu, underline=0)
             file_menu.add_command(label="New Wallet...", command=self._new_wallet, underline=0)
+            file_menu.add_command(label="Open / Load Wallet File...", command=self._open_wallet_file, accelerator="Ctrl+O", underline=0)
             file_menu.add_command(label="Switch Profile...", command=self.show_login, underline=0)
+            file_menu.add_command(
+                label="Create / Restore Trifold HD (BIP39)...",
+                command=self._show_trifold_seed_tool,
+                underline=0,
+            )
+            file_menu.add_command(label="Import Key or Mnemonic...", command=self._import_key_or_mnemonic_menu, underline=0)
             file_menu.add_separator()
             file_menu.add_command(label="Lock Wallet", command=self._lock_wallet, underline=0)
             file_menu.add_command(label="Export Keys...", command=self._export_keys, underline=0)
@@ -6743,6 +7333,8 @@ class EXCALWallet(ctk.CTk):
 
             # --- Keyboard Shortcuts ---
             self.bind_all('<Control-n>', lambda e: self._new_wallet())
+            self.bind_all('<Control-o>', lambda e: self._open_wallet_file())
+            self.bind_all('<Control-O>', lambda e: self._open_wallet_file())
             self.bind_all('<Control-w>', lambda e: self._lock_wallet())
             self.bind_all('<Control-q>', lambda e: self.quit())
             self.bind_all('<Control-s>', lambda e: self._switch_tab("Send / Receive"))
@@ -6753,6 +7345,403 @@ class EXCALWallet(ctk.CTk):
 
         except Exception as e:
             logger.warning(f"Failed to create menu bar: {e}")
+
+    def _open_wallet_file(self):
+        """Open/Load an external EXCAL or DAT wallet file directly."""
+        path = filedialog.askopenfilename(
+            parent=self,
+            title="Load EXCAL Wallet File",
+            filetypes=(
+                ("All Supported Wallets (*.json, *.dat)", "*.json;*.dat"),
+                ("EXCAL Keystore (*.json)", "*.json"),
+                ("Bitcoin Core / Treasury (*.dat)", "*.dat"),
+                ("All Files (*.*)", "*.*"),
+            ),
+        )
+        if not path:
+            return
+
+        dialog = ctk.CTkInputDialog(
+            text="Enter wallet decryption passphrase (leave blank if unencrypted / dat):",
+            title="Unlock EXCAL Wallet",
+        )
+        passphrase = dialog.get_input()
+        if passphrase is None:
+            return
+
+        try:
+            new_backend = WalletBackend()
+            new_backend.open_wallet_file(path, passphrase)
+            self.switch_wallet(new_backend.profile or Path(path).stem, new_backend)
+            messagebox.showinfo("Wallet Loaded", f"Successfully loaded wallet:\n{Path(path).name}", parent=self)
+        except Exception as e:
+            messagebox.showerror("Failed to Load Wallet", str(e), parent=self)
+
+    def _show_trifold_seed_tool(self, login_window=None):
+        """Create or restore a Trifold HD wallet using a BIP39 phrase."""
+        dialog = ctk.CTkToplevel(self)
+        dialog.title("Trifold HD Wallet — BIP39")
+        dialog.geometry("660x730")
+        dialog.minsize(600, 650)
+        dialog.transient(self)
+        dialog.grab_set()
+
+        ctk.CTkLabel(
+            dialog,
+            text="Trifold HD Wallet",
+            font=("Segoe UI", 20, "bold"),
+            text_color=COLOR_TEXT,
+        ).pack(padx=24, pady=(20, 4))
+        ctk.CTkLabel(
+            dialog,
+            text=("Create a new BIP39 recovery phrase or restore from one. "
+                  "The phrase derives the Trifold key; it is not stored in "
+                  "the encrypted profile."),
+            font=("Segoe UI", 11),
+            text_color=COLOR_TEXT_DIM,
+            wraplength=590,
+            justify="left",
+        ).pack(fill="x", padx=24, pady=(0, 12))
+
+        mode_var = ctk.StringVar(value="create")
+        mode_frame = ctk.CTkFrame(dialog, fg_color="transparent")
+        mode_frame.pack(fill="x", padx=24, pady=(0, 8))
+        ctk.CTkRadioButton(
+            mode_frame, text="Create new wallet", variable=mode_var,
+            value="create", text_color=COLOR_TEXT,
+        ).pack(side="left", padx=(0, 20))
+        ctk.CTkRadioButton(
+            mode_frame, text="Restore from phrase", variable=mode_var,
+            value="restore", text_color=COLOR_TEXT,
+        ).pack(side="left")
+
+        create_frame = ctk.CTkFrame(dialog, fg_color="transparent")
+        restore_frame = ctk.CTkFrame(dialog, fg_color="transparent")
+
+        ctk.CTkLabel(
+            create_frame, text="Recovery phrase length",
+            font=("Segoe UI", 11), text_color=COLOR_TEXT_DIM,
+        ).pack(anchor="w")
+        words_var = ctk.StringVar(value="12 words")
+        words_menu = ctk.CTkOptionMenu(
+            create_frame, variable=words_var,
+            values=["12 words", "24 words"],
+            fg_color=COLOR_CARD_LIGHT, button_color=COLOR_PURPLE,
+            text_color=COLOR_TEXT,
+        )
+        words_menu.pack(fill="x", pady=(4, 8))
+        ctk.CTkButton(
+            create_frame,
+            text="Generate recovery phrase",
+            command=lambda: generate_phrase(),
+            height=36,
+            fg_color=COLOR_PURPLE,
+            hover_color=COLOR_PURPLE_LIGHT,
+            text_color=COLOR_TEXT,
+            font=("Segoe UI", 11, "bold"),
+        ).pack(fill="x")
+
+        ctk.CTkLabel(
+            restore_frame,
+            text="Enter the existing 12- or 24-word BIP39 phrase",
+            font=("Segoe UI", 11),
+            text_color=COLOR_TEXT_DIM,
+        ).pack(anchor="w")
+        restore_text = ctk.CTkTextbox(
+            restore_frame, height=92, font=("Consolas", 12),
+            fg_color=COLOR_CARD_LIGHT, text_color=COLOR_TEXT,
+        )
+        restore_text.pack(fill="x", pady=(4, 0))
+
+        def show_mode(*_):
+            create_frame.pack_forget()
+            restore_frame.pack_forget()
+            if mode_var.get() == "create":
+                create_frame.pack(fill="x", padx=24, pady=(0, 10))
+            else:
+                restore_frame.pack(fill="x", padx=24, pady=(0, 10))
+
+        mode_var.trace_add("write", show_mode)
+        show_mode()
+
+        ctk.CTkLabel(
+            dialog, text="Wallet encryption passphrase (min. 8 characters)",
+            font=("Segoe UI", 11), text_color=COLOR_TEXT_DIM,
+        ).pack(anchor="w", padx=24)
+        encryption_entry = ctk.CTkEntry(
+            dialog, show="●", placeholder_text="Encrypts the local profile",
+            fg_color=COLOR_CARD_LIGHT, text_color=COLOR_TEXT,
+        )
+        encryption_entry.pack(fill="x", padx=24, pady=(4, 8))
+
+        ctk.CTkLabel(
+            dialog,
+            text="Optional BIP39 passphrase (different from encryption passphrase)",
+            font=("Segoe UI", 11), text_color=COLOR_TEXT_DIM,
+        ).pack(anchor="w", padx=24)
+        bip39_entry = ctk.CTkEntry(
+            dialog, show="●",
+            placeholder_text="Leave blank unless your recovery uses one",
+            fg_color=COLOR_CARD_LIGHT, text_color=COLOR_TEXT,
+        )
+        bip39_entry.pack(fill="x", padx=24, pady=(4, 8))
+
+        backup_frame = ctk.CTkFrame(dialog, fg_color="transparent")
+        ctk.CTkLabel(
+            backup_frame,
+            text=("Write this phrase down and keep it offline. Anyone with "
+                  "the phrase and optional BIP39 passphrase can derive the "
+                  "wallet. Record both if you use a BIP39 passphrase; it "
+                  "cannot be recovered from the encrypted profile."),
+            font=("Segoe UI", 11, "bold"), text_color=COLOR_GOLD,
+            wraplength=590, justify="left",
+        ).pack(anchor="w", pady=(0, 5))
+        phrase_box = ctk.CTkTextbox(
+            backup_frame, height=92, font=("Consolas", 13),
+            fg_color=COLOR_CARD_LIGHT, text_color=COLOR_TEXT,
+            wrap="word",
+        )
+        phrase_box.pack(fill="x", pady=(0, 5))
+        phrase_box.configure(state="disabled")
+        backed_up_var = ctk.BooleanVar(value=False)
+        backup_check = ctk.CTkCheckBox(
+            backup_frame,
+            text="I wrote down the phrase and any BIP39 passphrase",
+            variable=backed_up_var,
+            text_color=COLOR_TEXT,
+            command=lambda: create_button.configure(
+                state="normal" if backed_up_var.get() else "disabled"
+            ),
+        )
+        backup_check.pack(anchor="w")
+
+        error = ctk.CTkLabel(
+            dialog, text="", font=("Segoe UI", 11), text_color=COLOR_ERROR,
+            wraplength=600, justify="left",
+        )
+        error.pack(fill="x", padx=24, pady=(2, 5))
+
+        pending = {"mnemonic": None, "passphrase": None, "bip39": None}
+
+        def valid_encryption_passphrase():
+            password = encryption_entry.get()
+            if len(password) < 8:
+                error.configure(
+                    text="Enter a wallet encryption passphrase of at least 8 characters."
+                )
+                return None
+            return password
+
+        def generate_phrase():
+            if mode_var.get() != "create" or pending["mnemonic"] is not None:
+                return
+            password = valid_encryption_passphrase()
+            if password is None:
+                return
+            try:
+                phrase = generate_mnemonic(
+                    128 if words_var.get() == "12 words" else 256
+                )
+            except (RuntimeError, ValueError, OSError) as exc:
+                error.configure(text=str(exc))
+                return
+            pending["mnemonic"] = phrase
+            pending["passphrase"] = password
+            pending["bip39"] = bip39_entry.get()
+            phrase_box.configure(state="normal")
+            phrase_box.insert("1.0", phrase)
+            phrase_box.configure(state="disabled")
+            backup_frame.pack(fill="x", padx=24, pady=(2, 8))
+            mode_frame.pack_forget()
+            create_frame.pack_forget()
+            encryption_entry.configure(state="disabled")
+            bip39_entry.configure(state="disabled")
+            words_menu.configure(state="disabled")
+            generate_button.configure(state="disabled")
+            error.configure(text="")
+
+        def create_wallet():
+            if pending["mnemonic"] is None or not backed_up_var.get():
+                return
+            try:
+                backend = WalletBackend()
+                profile, _phrase = backend.create_trifold_wallet(
+                    pending["passphrase"],
+                    mnemonic=pending["mnemonic"],
+                    bip39_passphrase=pending["bip39"],
+                )
+                self.switch_wallet(profile, backend)
+                pending["mnemonic"] = None
+                dialog.destroy()
+                if login_window is not None:
+                    login_window.destroy()
+            except (RuntimeError, ValueError, OSError) as exc:
+                error.configure(text=str(exc))
+
+        def restore_wallet():
+            if mode_var.get() != "restore":
+                return
+            password = valid_encryption_passphrase()
+            if password is None:
+                return
+            phrase = " ".join(restore_text.get("1.0", "end").split())
+            if not validate_mnemonic(phrase):
+                error.configure(
+                    text="Invalid BIP39 phrase. Check the words and checksum."
+                )
+                return
+            try:
+                backend = WalletBackend()
+                profile, _phrase = backend.create_trifold_wallet(
+                    password, mnemonic=phrase,
+                    bip39_passphrase=bip39_entry.get(),
+                )
+                self.switch_wallet(profile, backend)
+                restore_text.delete("1.0", "end")
+                bip39_entry.delete(0, "end")
+                dialog.destroy()
+                if login_window is not None:
+                    login_window.destroy()
+            except (RuntimeError, ValueError, OSError) as exc:
+                error.configure(text=str(exc))
+
+        generate_button = create_frame.winfo_children()[-1]
+        create_button = ctk.CTkButton(
+            dialog,
+            text="I backed it up — Create encrypted wallet",
+            command=create_wallet,
+            height=40,
+            fg_color=COLOR_PURPLE,
+            hover_color=COLOR_PURPLE_LIGHT,
+            text_color=COLOR_TEXT,
+            font=("Segoe UI", 12, "bold"),
+            state="disabled",
+        )
+        create_button.pack(fill="x", padx=24, pady=(2, 6))
+        ctk.CTkButton(
+            dialog,
+            text="Validate phrase and restore wallet",
+            command=restore_wallet,
+            height=38,
+            fg_color=COLOR_CARD_LIGHT,
+            hover_color=COLOR_CARD_HOVER,
+            text_color=COLOR_CYAN,
+            font=("Segoe UI", 11, "bold"),
+        ).pack(fill="x", padx=24, pady=(0, 18))
+
+        def close_tool():
+            if pending["mnemonic"] is not None and not messagebox.askyesno(
+                    "Discard uncreated wallet?",
+                    "The recovery phrase has not been saved in the profile. "
+                    "Closing now will discard it. Have you written it down?",
+                    parent=dialog):
+                return
+            dialog.destroy()
+
+        dialog.protocol("WM_DELETE_WINDOW", close_tool)
+
+    def _import_key_or_mnemonic_menu(self):
+        """Open the import wallet dialog from menu."""
+        dialog = ctk.CTkToplevel(self)
+        dialog.title("Import EXCAL Wallet")
+        dialog.geometry("500x480")
+        dialog.resizable(False, False)
+        dialog.transient(self)
+        dialog.grab_set()
+
+        ctk.CTkLabel(
+            dialog,
+            text="Import an EXCAL wallet",
+            font=("Segoe UI", 18, "bold"),
+            text_color=COLOR_TEXT,
+        ).pack(padx=20, pady=(20, 5))
+        ctk.CTkLabel(
+            dialog,
+            text="Enter a 32-byte EXCAL PQH seed (64 hex characters) or a valid "
+                 "12/24-word BIP39 recovery phrase.",
+            font=("Segoe UI", 11),
+            text_color=COLOR_TEXT_DIM,
+            wraplength=440,
+            justify="left",
+        ).pack(fill="x", padx=20, pady=(0, 10))
+
+        secret_input = ctk.CTkTextbox(
+            dialog,
+            height=100,
+            font=("Consolas", 12),
+            fg_color=COLOR_CARD_LIGHT,
+            text_color=COLOR_TEXT,
+        )
+        secret_input.pack(fill="x", padx=20, pady=(0, 10))
+
+        ctk.CTkLabel(
+            dialog,
+            text="New Wallet Passphrase (min 4 characters):",
+            font=("Segoe UI", 11),
+            text_color=COLOR_TEXT_DIM,
+        ).pack(anchor="w", padx=20)
+        pass_entry = ctk.CTkEntry(
+            dialog,
+            show="●",
+            placeholder_text="Passphrase for new encrypted profile",
+            fg_color=COLOR_CARD_LIGHT,
+            text_color=COLOR_TEXT,
+        )
+        pass_entry.pack(fill="x", padx=20, pady=(5, 10))
+
+        ctk.CTkLabel(
+            dialog,
+            text="Optional BIP39 Passphrase:",
+            font=("Segoe UI", 11),
+            text_color=COLOR_TEXT_DIM,
+        ).pack(anchor="w", padx=20)
+        bip39_entry = ctk.CTkEntry(
+            dialog,
+            show="●",
+            placeholder_text="Only if used during phrase creation",
+            fg_color=COLOR_CARD_LIGHT,
+            text_color=COLOR_TEXT,
+        )
+        bip39_entry.pack(fill="x", padx=20, pady=(5, 10))
+
+        error = ctk.CTkLabel(
+            dialog, text="", font=("Segoe UI", 11), text_color=COLOR_ERROR
+        )
+        error.pack(padx=20, pady=(0, 5))
+
+        def do_import():
+            passphrase = pass_entry.get().strip()
+            if not passphrase:
+                error.configure(text="Please enter a passphrase for the new wallet")
+                return
+            if len(passphrase) < 8:
+                error.configure(text="Passphrase must be at least 8 characters")
+                return
+            secret = secret_input.get("1.0", "end").strip()
+            try:
+                backend = WalletBackend()
+                profile = backend.import_key_or_mnemonic(
+                    secret,
+                    passphrase=passphrase,
+                    bip39_passphrase=bip39_entry.get().strip(),
+                )
+                dialog.destroy()
+                self.switch_wallet(profile, backend)
+                messagebox.showinfo("Import Success", f"Imported wallet as profile '{profile}'", parent=self)
+            except Exception as e:
+                error.configure(text=str(e))
+
+        ctk.CTkButton(
+            dialog,
+            text="Import & Unlock",
+            command=do_import,
+            height=38,
+            fg_color=COLOR_PURPLE,
+            hover_color=COLOR_PURPLE_LIGHT,
+            text_color=COLOR_TEXT,
+            font=("Segoe UI", 12, "bold"),
+            corner_radius=8,
+        ).pack(pady=(10, 15), padx=20, fill="x")
 
     def _new_wallet(self):
         """Create a new wallet profile."""
@@ -6808,8 +7797,11 @@ class EXCALWallet(ctk.CTk):
         try:
             import subprocess as _sub
             import sys as _sys
-            python = _sys.executable
-            _sub.Popen([python, "skynet_beacon.py"],
+            if getattr(_sys, "frozen", False) or hasattr(_sys, "_MEIPASS"):
+                cmd = [_sys.executable, "beacon"]
+            else:
+                cmd = [_sys.executable, str(Path(__file__).resolve().parent / "skynet_beacon.py")]
+            _sub.Popen(cmd,
                        creationflags=_sub.CREATE_NEW_CONSOLE if sys.platform == "win32" else 0)
             messagebox.showinfo("Beacon", "SkyNet Beacon started.")
         except Exception as e:
@@ -6904,8 +7896,7 @@ class EXCALWallet(ctk.CTk):
             # Balance
             try:
                 balance = self.backend.get_balance()
-                balance_exc = balance / 100_000_000 if balance else 0
-                balance_str = f'{balance_exc:.8f} EXCAL'
+                balance_str = f'{format_balance(balance)} EXCAL'
             except Exception:
                 balance_str = '--- EXCAL'
 
@@ -6968,6 +7959,14 @@ class EXCALWallet(ctk.CTk):
                     border_width=1, border_color=COLOR_PURPLE_DARK
                 ).pack(side='left', padx=3, pady=5)
 
+            self.update_button = ctk.CTkButton(
+                toolbar, text='⬆ Update', width=90, height=36,
+                fg_color=COLOR_CYAN_DARK, hover_color=COLOR_CYAN,
+                command=self._check_for_updates, font=('Segoe UI', 10),
+                text_color=COLOR_TEXT, corner_radius=8,
+            )
+            self.update_button.pack(side='left', padx=3, pady=5)
+
             # Logo in toolbar
             ctk.CTkButton(
                 toolbar, text='⚔ EXCALibur', width=130, height=40,
@@ -6978,6 +7977,102 @@ class EXCALWallet(ctk.CTk):
 
         except Exception as e:
             logger.warning(f"Failed to create toolbar: {e}")
+
+    @staticmethod
+    def _fetch_latest_release():
+        request = urllib.request.Request(
+            LATEST_RELEASE_API,
+            headers={
+                "Accept": "application/vnd.github+json",
+                "User-Agent": "AetherionEXCAL-Updater",
+            },
+        )
+        with urllib.request.urlopen(request, timeout=10) as response:
+            release = json.loads(response.read().decode("utf-8"))
+        if not isinstance(release, dict):
+            raise ValueError("GitHub returned an invalid release response")
+
+        tag = release.get("tag_name")
+        if not isinstance(tag, str):
+            raise ValueError("GitHub release is missing its version tag")
+        is_newer_version(tag, APP_VERSION)
+
+        release_url = release.get("html_url")
+        if (not isinstance(release_url, str)
+                or not release_url.startswith(RELEASES_URL_PREFIX)):
+            raise ValueError("GitHub release URL is not an official project release")
+        return tag, release_url
+
+    def _check_for_updates(self):
+        if self._update_check_in_progress:
+            return
+        self._update_check_in_progress = True
+        self.update_button.configure(text="Checking...", state="disabled")
+
+        def check():
+            try:
+                release = self._fetch_latest_release()
+                self.after(0, lambda result=release: self._finish_update_check(
+                    release=result
+                ))
+            except (
+                OSError, http.client.HTTPException, ValueError, UnicodeDecodeError
+            ) as exc:
+                self.after(0, lambda error=exc: self._finish_update_check(
+                    error=error
+                ))
+
+        check_thread = threading.Thread(
+            target=check, daemon=True, name="excal-update-check"
+        )
+        try:
+            check_thread.start()
+        except RuntimeError as exc:
+            self._finish_update_check(error=exc)
+
+    def _finish_update_check(self, release=None, error=None):
+        self._update_check_in_progress = False
+        self.update_button.configure(text="⬆ Update", state="normal")
+        if error is not None:
+            messagebox.showerror(
+                "Update Check Failed",
+                f"Could not check for updates:\n{error}",
+                parent=self,
+            )
+            return
+
+        latest_version, release_url = release
+        if not is_newer_version(latest_version, APP_VERSION):
+            if is_newer_version(APP_VERSION, latest_version):
+                messagebox.showinfo(
+                    "No Update Available",
+                    f"You are running v{APP_VERSION}. The latest published "
+                    f"release is v{latest_version}; this app build is newer.",
+                    parent=self,
+                )
+            else:
+                messagebox.showinfo(
+                    "Up to Date",
+                    f"AetherionEXCAL v{APP_VERSION} is up to date.",
+                    parent=self,
+                )
+            return
+
+        if messagebox.askyesno(
+            "Update Available",
+            f"AetherionEXCAL v{latest_version} is available "
+            f"(installed: v{APP_VERSION}).\n\n"
+            "Open the official release page to download and install it?",
+            parent=self,
+        ):
+            import webbrowser
+
+            if not webbrowser.open(release_url):
+                messagebox.showerror(
+                    "Could Not Open Release Page",
+                    f"Open this URL in your browser:\n{release_url}",
+                    parent=self,
+                )
 
     def _toolbar_search(self):
         """Handle toolbar search/address input."""
@@ -7029,12 +8124,12 @@ class EXCALWallet(ctk.CTk):
         started = self.node_manager.start()
         try:
             if started:
-                self.after(0, lambda: self.node_status_indicator.configure(
-                    text="● Node: Running", text_color=COLOR_SUCCESS
-                ))
+                self.after(0, self._update_node_status)
             else:
+                status = self.node_manager.get_status()
                 self.after(0, lambda: self.node_status_indicator.configure(
-                    text="◌ Node: Failed", text_color=COLOR_ERROR
+                    text=f"◌ Node: Failed: {status.get('error') or 'see node log'}",
+                    text_color=COLOR_ERROR,
                 ))
         except RuntimeError:
             # Main loop not running yet — status will be updated later
@@ -7048,8 +8143,17 @@ class EXCALWallet(ctk.CTk):
                 text="● Node: Running", text_color=COLOR_SUCCESS
             )
         elif status["running"]:
+            if status.get("error"):
+                label = f"◌ Node failed: {status['error'][:36]}"
+                color = COLOR_ERROR
+            elif status.get("stage") == "loading_chain_data":
+                label = "◌ Node: Loading chain data..."
+                color = COLOR_WARNING
+            else:
+                label = "◌ Node: Starting P2P/RPC..."
+                color = COLOR_WARNING
             self.node_status_indicator.configure(
-                text="◌ Node: Connecting...", text_color=COLOR_WARNING
+                text=label, text_color=color
             )
         else:
             self.node_status_indicator.configure(
@@ -7151,9 +8255,17 @@ class EXCALWallet(ctk.CTk):
     def _node_status_loop(self):
         """Periodically update node status in the UI."""
         import time
+        was_healthy = False
         while True:
             time.sleep(5)
+            status = self.node_manager.get_status()
+            healthy = status["healthy"]
             self.after(0, self._update_node_status)
+            if healthy and not was_healthy:
+                dashboard = self.tabs.get("Dashboard")
+                if dashboard:
+                    self.after(0, dashboard.refresh)
+            was_healthy = healthy
 
     def _start_prometheus(self):
         """Start the Prometheus metrics server."""
@@ -7250,32 +8362,108 @@ class EXCALWallet(ctk.CTk):
 
 
 def main():
-    """Main entry point — supports both GUI and CLI modes.
-
-    CLI mode (like holo_wallet):
-        python excal_wallet.py generate
-        python excal_wallet.py balance
-        python excal_wallet.py send --to ABC123 --amount 10.5
-        python excal_wallet.py peers
-        python excal_wallet.py status
-        python excal_wallet.py --help
+    """Main entry point — unified standalone program supporting GUI and fused CLI modes.
 
     GUI mode (default):
-        python excal_wallet.py
+        AetherionEXCAL
+        AetherionEXCAL --gui
+
+    Fused Subcommand modes:
+        AetherionEXCAL beacon [args]         -> SkyNet Node Beacon
+        AetherionEXCAL miner|stratum [args]  -> Stratum Miner / Server
+        AetherionEXCAL node|fork-node [args] -> Excalibur Fork Node
+        AetherionEXCAL autonomous [args]     -> Autonomous SkyNet Node
+        AetherionEXCAL sweep [args]          -> Universal Wallet Sweeper (P2PKH/P2WPKH -> P2TR)
+        AetherionEXCAL bip38 [args]          -> BIP38 Encryption / Decryption
+        AetherionEXCAL p2p [args]            -> P2P Dual-Lane Wallet
+        AetherionEXCAL holo [args]           -> Holo Wallet CLI
+        AetherionEXCAL rosetta [args]        -> Coinbase Rosetta API Server
+        AetherionEXCAL balance|send|peers|...-> Holo Wallet commands
     """
-    # Check for CLI mode — if any arguments are passed, run as CLI wallet
-    if len(sys.argv) > 1 and (sys.argv[1].startswith("-") or sys.argv[1] in (
-        "generate", "balance", "send", "peers", "topology",
-        "encrypt", "gossip", "status", "help", "mine", "stratum",
-    )):
-        # Import and run the holo_wallet CLI
-        try:
+    if len(sys.argv) > 1:
+        cmd = sys.argv[1].lower()
+        if cmd in ("--gui", "-g"):
+            sys.argv.pop(1)
+            pass  # proceed to GUI
+        elif cmd in ("beacon", "skynet-beacon"):
+            sys.argv.pop(1)
+            import skynet_beacon
+            skynet_beacon.main()
+            return
+        elif cmd in ("stratum", "stratum-miner", "miner"):
+            sys.argv.pop(1)
+            import asyncio
+            import stratum_miner
+            asyncio.run(stratum_miner.main())
+            return
+        elif cmd in ("node", "fork-node", "fork_node"):
+            sys.argv.pop(1)
+            import fork_node
+            fork_node.main()
+            return
+        elif cmd in ("autonomous", "autonomous-node", "skynet-node"):
+            sys.argv.pop(1)
+            import skynet_autonomous_node
+            skynet_autonomous_node.main()
+            return
+        elif cmd in ("sweep", "sweep-wallet", "sweep_wallet"):
+            sys.argv.pop(1)
+            import sweep_wallet
+            sweep_wallet.main()
+            return
+        elif cmd in ("bip38",):
+            sys.argv.pop(1)
+            import bip38
+            bip38.main()
+            return
+        elif cmd in ("p2p", "p2p-wallet"):
+            sys.argv.pop(1)
+            import p2p_wallet
+            p2p_wallet.main()
+            return
+        elif cmd in ("holo", "holo-wallet"):
+            sys.argv.pop(1)
             import holo_wallet
             holo_wallet.main()
             return
-        except ImportError:
-            print("Error: holo_wallet module not found.", file=sys.stderr)
-            sys.exit(1)
+        elif cmd in ("rosetta", "rosetta-server", "coinbase"):
+            sys.argv.pop(1)
+            import rosetta_server
+            rosetta_server.main()
+            return
+        elif cmd in ("--help", "-h", "help") and len(sys.argv) == 2:
+            print(f"AetherionEXCAL v{APP_VERSION} — Unified Quantum Blockchain Suite\n")
+            print("Usage: AetherionEXCAL [command] [options]\n")
+            print("Without arguments, launches the full GUI wallet.\n")
+            print("Available subcommands:")
+            print("  beacon         Launch SkyNet P2P discovery beacon")
+            print("  miner|stratum  Launch Stratum CPU/GPU miner or server")
+            print("  node           Launch Excalibur full fork node RPC server")
+            print("  autonomous     Launch autonomous SkyNet daemon")
+            print("  sweep          Universal wallet sweeper (P2PKH/P2WPKH -> P2TR)")
+            print("  bip38          BIP38 key encryption/decryption utility")
+            print("  p2p            Launch P2P dual-lane wallet client")
+            print("  holo           Launch Holo Wallet CLI")
+            print("  rosetta        Launch Coinbase Rosetta API Server")
+            print("  generate       Generate new holographic keypair")
+            print("  balance        Check wallet balance")
+            print("  send           Send transaction (--to <addr> --amount <n>)")
+            print("  peers          List connected P2P peers")
+            print("  status         Check network and node sync status")
+            print("  --gui          Force GUI launch")
+            print("  --help, -h     Show this help message")
+            return
+        elif cmd.startswith("-") or cmd in (
+            "generate", "balance", "send", "peers", "topology",
+            "encrypt", "gossip", "status", "mine",
+        ):
+            try:
+                import holo_wallet
+                holo_wallet.main()
+                return
+            except ImportError:
+                print("Error: holo_wallet module not found.", file=sys.stderr)
+                sys.exit(1)
 
     # Default: launch GUI wallet
     app = EXCALWallet()

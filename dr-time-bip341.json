@@ -10,5 +10,6 @@
  "output_key_parity": 0,
  "script_pubkey": "5120aa21046ae3345513303a0b5b36ea9d0326936153d8bf0f4f144850902796d784",
  "address_bech32m": "bc1p4gssg6hrx323xvp6pddnd65aqvnfxc2nmzls7nc5fpgfqfuk67zqyq7vtk",
- "cross_check": "taproot_node/crypto.py and secp256k1.py agree; bech32m round-trips; genesis taproot address decodes"
+ "cross_check": "This record derives the Dr. Time address from the public Trifold root; it is not a genesis-key-derived P2TR address and includes no independent verifier.",
+ "security_note": "The public Trifold root is used directly as the internal scalar, so anyone can derive the key-path spending scalar. Do not use this address to receive funds."
 }

@@ -2,7 +2,7 @@ Unicode true
 !include "MUI2.nsh"
 
 !ifndef APP_VERSION
-  !define APP_VERSION "3.1.2"
+  !define APP_VERSION "3.1.3"
 !endif
 
 Name "AetherionEXCAL ${APP_VERSION}"
@@ -26,6 +26,7 @@ Section "AetherionEXCAL" SecMain
   SectionIn RO
   SetOutPath "$INSTDIR"
   File "dist\AetherionEXCAL.exe"
+  File "dist\EXCAL-Wallet.exe"
   File "dist\AetherionEXCAL-Beacon.exe"
   File "dist\AetherionEXCAL-StratumMiner.exe"
   File "dist\AetherionEXCAL-P2P.exe"
@@ -44,6 +45,7 @@ Section "AetherionEXCAL" SecMain
 
   CreateDirectory "$SMPROGRAMS\AetherionEXCAL"
   CreateShortcut "$SMPROGRAMS\AetherionEXCAL\AetherionEXCAL.lnk" "$INSTDIR\AetherionEXCAL.exe" "" "$INSTDIR\aetherion-logo.ico"
+  CreateShortcut "$SMPROGRAMS\AetherionEXCAL\EXCAL-Wallet.lnk" "$INSTDIR\EXCAL-Wallet.exe"
   CreateShortcut "$SMPROGRAMS\AetherionEXCAL\SkyNet Beacon.lnk" "$INSTDIR\AetherionEXCAL-Beacon.exe"
   CreateShortcut "$SMPROGRAMS\AetherionEXCAL\Uninstall.lnk" "$INSTDIR\uninstall.exe"
   WriteUninstaller "$INSTDIR\uninstall.exe"
@@ -53,6 +55,7 @@ SectionEnd
 
 Section "Uninstall"
   Delete "$SMPROGRAMS\AetherionEXCAL\AetherionEXCAL.lnk"
+  Delete "$SMPROGRAMS\AetherionEXCAL\EXCAL-Wallet.lnk"
   Delete "$SMPROGRAMS\AetherionEXCAL\SkyNet Beacon.lnk"
   Delete "$SMPROGRAMS\AetherionEXCAL\Uninstall.lnk"
   RMDir "$SMPROGRAMS\AetherionEXCAL"

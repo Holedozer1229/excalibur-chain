@@ -16,7 +16,7 @@ PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$PROJECT_DIR"
 
 APP_NAME="AetherionEXCAL"
-APP_VERSION="3.1.2"
+APP_VERSION="3.1.3"
 OUTPUT_BASENAME="AetherionEXCAL-SkyNet-Full-${APP_VERSION}"
 DIST_DIR="dist"
 INSTALLER_DIR="installer"

@@ -7,8 +7,9 @@ The datadir holds the encrypted wallet file, the ledger cache, the
 Trifold state and Frostgate vault references. Default:
 ~/workspace/excalibur-wallet-data (override with --datadir or
 EXCAL_WALLET_DIR). The passphrase is read from --passphrase-file
-(a 0600 file) or prompted interactively (getpass) — never from a
-command-line argument, never echoed, never logged.
+(a 0600 file) or prompted interactively (getpass). Mnemonics and SSS
+shares are also entered through hidden prompts, never command-line
+arguments; recovery secrets are never logged.
 
 Every command that touches funds prints exactly what it did and what
 it did NOT do. `wallet send` builds, signs and verifies — and stops.
@@ -169,7 +170,11 @@ def cmd_wallet_create(args):
 def cmd_wallet_restore(args):
     pw = _get_passphrase(args, confirm=True)
     if args.shares:
-        shares = [sss.decode_share(s) for s in args.shares]
+        share_text = getpass.getpass(
+            "SSS shares (space-separated; input hidden): ")
+        if not share_text.strip():
+            raise SystemExit("wallet restore: no SSS shares supplied")
+        shares = [sss.decode_share(s) for s in share_text.split()]
         seed = sss.combine(shares)
         try:
             w = Wallet.create_from_seed(args.datadir, pw, seed)
@@ -179,15 +184,15 @@ def cmd_wallet_restore(args):
         print(f"first receive address: {w.receive_address()}")
         print("NOTE: restored from seed — there is no mnemonic to show.")
         return
-    if args.mnemonic:
-        try:
-            w, _ = Wallet.create(args.datadir, pw, mnemonic=args.mnemonic)
-        except WalletError as e:
-            raise SystemExit(f"wallet restore: {e}")
-        print(f"wallet restored from mnemonic: {w.path}")
-        print(f"first receive address: {w.receive_address()}")
-        return
-    raise SystemExit("restore needs --shares ... or --mnemonic '...'.")
+    mnemonic = getpass.getpass("BIP39 mnemonic (input hidden): ")
+    if not mnemonic.strip():
+        raise SystemExit("wallet restore: mnemonic is empty")
+    try:
+        w, _ = Wallet.create(args.datadir, pw, mnemonic=mnemonic)
+    except WalletError as e:
+        raise SystemExit(f"wallet restore: {e}")
+    print(f"wallet restored from mnemonic: {w.path}")
+    print(f"first receive address: {w.receive_address()}")
 
 
 def cmd_wallet_address(args):
@@ -214,6 +219,7 @@ def cmd_wallet_info(args):
     print(f"current receive address: {w.receive_address()}")
     if w.kind == "mnemonic":
         print(f"PQH address (Trifold root): {w.pqh_address()}")
+        print(f"PQH2 address (staged):       {w.pqh2_address()}")
     print(f"recorded locks: {len(w._data.get('locks', []))}")
     try:
         st = frostgate.vault_status()
@@ -704,7 +710,10 @@ def cmd_wallet_pqh_address(args):
     w, _pw = _load_wallet(args)
     key = w.trifold_key()
     print(f"Trifold root: {key.root.hex()}")
-    print(f"PQH lock:     {w.pqh_address()}")
+    from genesis_fork import pqh2_activation
+    print(f"Legacy PQH:   {w.pqh_address()}")
+    print(f"PQH2 lock:    {w.pqh2_address()} "
+          f"(staged; activation {pqh2_activation()})")
     print(f"leaves: {key.capacity}, next leaf: {key.next_index} "
           f"(forward-only, one-time)")
 
@@ -1075,9 +1084,8 @@ def build_parser():
     p.add_argument("--words", type=int, choices=[12, 24], default=12)
     p = wadd("restore", cmd_wallet_restore,
              "restore from mnemonic or SSS shares")
-    p.add_argument("--mnemonic", help="12/24-word mnemonic (quoted)")
-    p.add_argument("--shares", nargs="+",
-                   help="SSS share hex strings (k of n)")
+    p.add_argument("--shares", action="store_true",
+                   help="restore from hidden, space-separated SSS share input")
     p = wadd("address", cmd_wallet_address, "show a receive address")
     p.add_argument("--index", type=int, default=None)
     wadd("receive", cmd_wallet_receive, "a fresh receive address")

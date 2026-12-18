@@ -2,6 +2,7 @@ import asyncio
 import importlib.util
 import socket
 import time
+import threading
 import unittest
 
 from p2p_layer import (
@@ -13,6 +14,8 @@ from p2p_layer import (
     NODE_EREPR_V2,
     PeerHandler,
     P2PNode,
+    _parse_block_payload,
+    _serialize_block_payload,
     decode_message,
     encode_message,
 )
@@ -37,6 +40,11 @@ class BlockCaptureChain(EmptyChain):
     def submitblock(self, block):
         self.submitted = block
         return {"hash": "ab" * 32, "height": 1}, None
+
+
+class RejectingChain(EmptyChain):
+    def submitblock(self, block):
+        return None, "invalid test block"
 
 
 def unused_port():
@@ -101,6 +109,113 @@ class TestP2PWire(unittest.TestCase):
         self.assertEqual(store.submitted["version"], int.from_bytes(header[:4], "little"))
         self.assertEqual(store.submitted["prev"], header[4:36].hex())
         self.assertEqual(store.submitted["txs"], [tx])
+
+    def test_auxpow_block_body_round_trips_over_p2p_encoding(self):
+        block = {
+            "version": 1,
+            "prev": b"\x01" * 32,
+            "merkle": b"\x02" * 32,
+            "time": 1_700_000_000,
+            "bits": 0x207FFFFF,
+            "nonce": 7,
+            "txs": [b"coinbase transaction"],
+            "auxpow": {
+                "parent_header": b"\x03" * 80,
+                "parent_coinbase": b"parent coinbase",
+                "coinbase_branch": [b"\x04" * 32],
+                "coinbase_index": 1,
+            },
+        }
+
+        decoded = _parse_block_payload(_serialize_block_payload(block))
+
+        self.assertEqual(decoded["version"], block["version"])
+        self.assertEqual(decoded["prev"], block["prev"].hex())
+        self.assertEqual(decoded["merkle"], block["merkle"].hex())
+        self.assertEqual(decoded["txs"], block["txs"])
+        self.assertEqual(decoded["auxpow"], block["auxpow"])
+
+    def test_rejected_sync_block_clears_queued_batch(self):
+        node = P2PNode(
+            RejectingChain(), listen_host="127.0.0.1", listen_port=unused_port()
+        )
+        node.peers["peer"] = PeerHandler("peer", None, None, node)
+        node._sync_queues["peer"] = [b"\x00" * 80]
+        node._sync_more["peer"] = True
+        tx = b"raw transaction"
+        payload = b"\x00" * 80 + len(tx).to_bytes(4, "little") + tx
+
+        node._on_new_block("peer", payload)
+
+        self.assertNotIn("peer", node._sync_queues)
+        self.assertNotIn("peer", node._sync_more)
+
+    def test_getblocks_serves_headers_after_the_common_locator(self):
+        import genesis_fork as gf
+
+        gf.use_network("fork")
+        genesis = gf.genesis_for("fork")
+        genesis_header = gf.ser_header(
+            genesis["version"], genesis["prev"], genesis["merkle"],
+            genesis["time"], genesis["bits"], genesis["nonce"],
+        )
+        genesis_hash = gf.sha256d(genesis_header).hex()
+        next_header = gf.ser_header(
+            1, bytes.fromhex(genesis_hash), b"\x11" * 32,
+            genesis["time"] + 1, genesis["bits"], 1,
+        )
+        next_hash = gf.sha256d(next_header).hex()
+
+        class Chain:
+            lock = threading.Lock()
+            tip_height = 1
+            by_height = {
+                0: {
+                    "height": 0, "hash": genesis_hash,
+                    "version": genesis["version"], "prev": genesis["prev"],
+                    "merkle": genesis["merkle"], "time": genesis["time"],
+                    "bits": genesis["bits"], "nonce": genesis["nonce"],
+                },
+                1: {
+                    "height": 1, "hash": next_hash, "version": 1,
+                    "prev": bytes.fromhex(genesis_hash), "merkle": b"\x11" * 32,
+                    "time": genesis["time"] + 1, "bits": genesis["bits"],
+                    "nonce": 1,
+                },
+            }
+            by_hash = {block["hash"]: block for block in by_height.values()}
+
+            def getbestblockhash(self):
+                return next_hash
+
+            def getblock(self, block_hash):
+                return self.by_hash.get(block_hash)
+
+        sent = []
+
+        class Peer:
+            async def _send(self, command, payload):
+                sent.append((command, payload))
+
+        class Loop:
+            def call_soon_threadsafe(self, callback):
+                callback()
+
+            @staticmethod
+            def create_task(coroutine):
+                return asyncio.run(coroutine)
+
+        node = P2PNode(Chain(), listen_host="127.0.0.1", listen_port=unused_port())
+        node._loop = Loop()
+        node.peers["peer"] = Peer()
+
+        node._send_headers_to("peer", [genesis_hash])
+
+        self.assertEqual(len(sent), 1)
+        command, payload = sent[0]
+        self.assertEqual(command, "headers")
+        self.assertEqual(int.from_bytes(payload[:4], "little"), 1)
+        self.assertEqual(payload[4:], next_header)
 
     def test_erepr_accepts_legacy_and_v2_and_rejects_expired_v2(self):
         node = P2PNode(EmptyChain(), listen_host="127.0.0.1", listen_port=unused_port())
@@ -200,6 +315,122 @@ class TestP2PHandshake(unittest.TestCase):
         finally:
             second.stop()
             first.stop()
+
+    def test_discovered_private_peer_connects_immediately(self):
+        first = P2PNode(
+            EmptyChain(), listen_host="127.0.0.1", listen_port=unused_port(),
+            enable_mdns=False,
+        )
+        second = P2PNode(
+            EmptyChain(), listen_host="127.0.0.1", listen_port=unused_port(),
+            enable_mdns=False,
+        )
+        try:
+            first.start()
+            second.start()
+            second.add_peer("127.0.0.1", first.listen_port, allow_private=True)
+            deadline = time.time() + 5
+            while time.time() < deadline and not second.get_peer_count():
+                time.sleep(0.05)
+            self.assertEqual(second.get_peer_count(), 1)
+        finally:
+            second.stop()
+            first.stop()
+
+    def test_peer_sync_downloads_and_applies_missing_block(self):
+        import genesis_fork as gf
+
+        gf.use_network("fork")
+        genesis = gf.genesis_for("fork")
+        genesis_header = gf.ser_header(
+            genesis["version"], genesis["prev"], genesis["merkle"],
+            genesis["time"], genesis["bits"], genesis["nonce"],
+        )
+        genesis_hash = gf.sha256d(genesis_header).hex()
+        bits = 0x207FFFFF
+        nonce = 0
+        while True:
+            next_header = gf.ser_header(
+                1, bytes.fromhex(genesis_hash), b"\x11" * 32,
+                genesis["time"] + 1, bits, nonce,
+            )
+            next_hash = gf.sha256d(next_header).hex()
+            if int(next_hash, 16) <= gf.bits_to_target(bits):
+                break
+            nonce += 1
+        genesis_record = {
+            "height": 0, "hash": genesis_hash,
+            "version": genesis["version"], "prev": genesis["prev"],
+            "merkle": genesis["merkle"], "time": genesis["time"],
+            "bits": genesis["bits"], "nonce": genesis["nonce"], "txs": [],
+        }
+        next_record = {
+            "height": 1, "hash": next_hash, "version": 1,
+            "prev": bytes.fromhex(genesis_hash), "merkle": b"\x11" * 32,
+            "time": genesis["time"] + 1, "bits": bits, "nonce": nonce,
+            "txs": ["01"],
+        }
+
+        class Chain:
+            def __init__(self, blocks):
+                self.lock = threading.Lock()
+                self.by_height = {block["height"]: block for block in blocks}
+                self.by_hash = {block["hash"]: block for block in blocks}
+                self.tip_height = max(self.by_height)
+
+            def getblockcount(self):
+                return self.tip_height
+
+            def getbestblockhash(self):
+                return self.by_height[self.tip_height]["hash"]
+
+            def getblockbyheight(self, height):
+                return self.by_height.get(height)
+
+            def getblock(self, block_hash):
+                return self.by_hash.get(block_hash)
+
+            def submitblock(self, block):
+                if block["prev"] != self.getbestblockhash():
+                    return None, "block does not extend current tip"
+                record = {
+                    **block,
+                    "height": self.tip_height + 1,
+                    "hash": gf.sha256d(gf.ser_header(
+                        block["version"], bytes.fromhex(block["prev"]),
+                        bytes.fromhex(block["merkle"]), block["time"],
+                        block["bits"], block["nonce"],
+                    )).hex(),
+                }
+                record["txs"] = [tx.hex() for tx in block["txs"]]
+                self.by_height[record["height"]] = record
+                self.by_hash[record["hash"]] = record
+                self.tip_height = record["height"]
+                return {"hash": record["hash"], "height": record["height"]}, None
+
+        server = P2PNode(
+            Chain([genesis_record, next_record]),
+            listen_host="127.0.0.1", listen_port=unused_port(),
+            enable_mdns=False,
+        )
+        client_chain = Chain([genesis_record])
+        client = P2PNode(
+            client_chain,
+            listen_host="127.0.0.1", listen_port=unused_port(),
+            enable_mdns=False,
+        )
+        try:
+            server.start()
+            client.start()
+            client.add_peer("127.0.0.1", server.listen_port, allow_private=True)
+            deadline = time.time() + 8
+            while time.time() < deadline and client_chain.getblockcount() < 1:
+                time.sleep(0.05)
+            self.assertEqual(client_chain.getblockcount(), 1)
+            self.assertEqual(client_chain.getbestblockhash(), next_hash)
+        finally:
+            client.stop()
+            server.stop()
 
     @unittest.skipUnless(importlib.util.find_spec("aiortc"), "aiortc is not installed")
     def test_webrtc_data_channel_carries_p2p_messages(self):

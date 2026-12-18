@@ -115,8 +115,11 @@ The Rosetta API exposes the following endpoints:
 Deploy the Rosetta API server pointing to the EXCAL chain data:
 
 ```bash
-# Example (implementation-specific)
-rosetta-server --config coinbase/rosetta-config.json
+# Start Coinbase Rosetta API server on port 8080 (or custom port)
+python rosetta_server.py --config coinbase/rosetta-config.json --port 8080
+
+# Or using the AetherionEXCAL CLI subcommand
+AetherionEXCAL rosetta --config coinbase/rosetta-config.json --port 8080
 ```
 
 ### 2. Run Validation

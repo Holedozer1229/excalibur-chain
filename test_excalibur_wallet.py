@@ -13,15 +13,19 @@ No secrets are printed: mnemonics, seeds, shares and signatures are
 checked by length/hash only, never echoed.
 """
 import hashlib
+import contextlib
+import io
 import json
 import os
 import subprocess
 import sys
 import tempfile
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from excalibur_wallet import bip39, keys, sss, wallet as wallet_mod
+from excalibur_wallet import cli as wallet_cli
 from excalibur_wallet.wallet import Wallet, WalletError
 from excalibur_wallet.locks import (parse_lock_hex, lock_status,
                                     knot_lock_refuse, htlc_lock,
@@ -743,6 +747,10 @@ def test_cli_smoke():
                                      "--passphrase-file", pwfile] + list(args),
                               capture_output=True, text=True, timeout=300)
 
+    r = run("wallet", "restore", "--help")
+    check("cli wallet restore does not accept mnemonic arguments",
+          r.returncode == 0 and "--shares" in r.stdout
+          and "--mnemonic" not in r.stdout)
     r = run("wallet", "create", "--words", "12")
     check("cli wallet create succeeds", r.returncode == 0
           and "first receive address" in r.stdout)
@@ -767,12 +775,31 @@ def test_cli_smoke():
               for ln in r.stdout.splitlines()
               if ln.strip().startswith("share ")]
     datadir2 = os.path.join(tmp, "wallet-data-2")
-    r2 = subprocess.run(cli + ["--datadir", datadir2,
-                               "--passphrase-file", pwfile,
-                               "wallet", "restore", "--shares"] + shares,
-                        capture_output=True, text=True, timeout=120)
+    shares_output = io.StringIO()
+    with mock.patch.object(wallet_cli.getpass, "getpass",
+                           return_value=" ".join(shares)) as prompt:
+        with contextlib.redirect_stdout(shares_output):
+            shares_result = wallet_cli.main([
+                "--datadir", datadir2, "--passphrase-file", pwfile,
+                "wallet", "restore", "--shares"])
     check("cli wallet restore from SSS shares succeeds",
-          r2.returncode == 0 and "first receive address" in r2.stdout)
+          shares_result == 0 and "first receive address" in shares_output.getvalue()
+          and " ".join(shares) not in shares_output.getvalue()
+          and prompt.call_args.args[0].startswith("SSS shares"))
+    mnemonic = bip39.generate_mnemonic(128)
+    mnemonic_dir = os.path.join(tmp, "wallet-data-mnemonic")
+    mnemonic_output = io.StringIO()
+    with mock.patch.object(wallet_cli.getpass, "getpass",
+                           return_value=mnemonic) as prompt:
+        with contextlib.redirect_stdout(mnemonic_output):
+            mnemonic_result = wallet_cli.main([
+                "--datadir", mnemonic_dir, "--passphrase-file", pwfile,
+                "wallet", "restore"])
+    check("cli wallet restore reads mnemonic without echoing it",
+          mnemonic_result == 0
+          and "first receive address" in mnemonic_output.getvalue()
+          and mnemonic not in mnemonic_output.getvalue()
+          and prompt.call_args.args[0].startswith("BIP39 mnemonic"))
     r = run("ledger", "tip")
     check("cli ledger tip prints a height",
           r.returncode == 0 and "height" in r.stdout)

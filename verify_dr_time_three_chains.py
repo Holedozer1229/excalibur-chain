@@ -1,14 +1,10 @@
 #!/usr/bin/env python3
-"""verify_dr_time_three_chains.py — Full verification of the Dr. Time countersignature across all three chains.
+"""Report local checks for the Dr. Time countersignature and chain markers.
 
-The 2010 value-overflow block (74638) was countersigned by the Excalibur Trifold key
-on November 11, 2026. This countersignature now lives on three chains:
-
-  Chain 1 — EXCAL fork: blocks 43750 and 43924 carry the attestation in coinbase.
-  Chain 2 — Bitcoin testnet4: two OP_RETURN txs commit the bundle and signature hashes.
-  Chain 3 — Bitcoin mainnet: armed via rolling sweep coinbase (not yet mined).
-
-This script verifies every component it can reach locally.
+The script checks the local Trifold signature and looks for marker text in the
+fork chain. Testnet4 transaction inclusion is not verified here, and the
+mainnet commitment is still pending. Marker presence does not prove 1A1z key
+control, global chain canonicality, or cross-chain inclusion.
 
 Usage:
     python verify_dr_time_three_chains.py
@@ -68,6 +64,16 @@ def sig_from_json(json_sig):
         "ots_pub": [(bytes.fromhex(a), bytes.fromhex(b)) for a, b in json_sig["ots_pub"]],
         "path": [(bytes.fromhex(a), bytes.fromhex(b)) for a, b in json_sig["path"]]
     }
+
+
+def all_reports_verified(reports):
+    """Only treat a run as complete when every section is fully verified."""
+    return bool(reports) and all(
+        report.get("status") == "ok"
+        and bool(report.get("results"))
+        and all(report["results"])
+        for report in reports.values()
+    )
 
 def section(title):
     print()
@@ -206,43 +212,42 @@ def verify_fork_chain():
 # =============================================================================
 
 def verify_testnet4():
-    """Verify the testnet4 OP_RETURN commitments.
-
-    These are on-chain and cannot be fully verified locally without a testnet4
-    node or explorer API. We verify the structure and record the txids.
-    """
+    """Check local payload shape and marker text, not testnet4 inclusion."""
     section("CHAIN 2: BITCOIN TESTNET4 COMMITMENTS")
     results = []
 
-    info("Two standard OP_RETURN transactions, each DRTIME/v1 + root + one hash (73 bytes)")
+    info("Expected payloads use DRTIME/v1 + root + hash (73 bytes).")
+    info("This section does not verify either transaction on Bitcoin testnet4.")
     info("")
 
-    # Tx A — bundle hash
     info(f"Tx A (bundle hash):  {T4_TX_A}")
-    info(f"  Payload: DRTIME/v1 + {CANONICAL_ROOT[:16]}... + bundle_hash")
+    info(f"  Expected payload: DRTIME/v1 + {CANONICAL_ROOT[:16]}... + bundle_hash")
     info(f"  Expected bundle hash: {ISSUE_BUNDLE_HASH}")
-    info("  Status: committed on testnet4 — verify on any testnet4 explorer")
-    results.append(True)  # Cannot verify locally; recorded for manual check
+    info("  Status: UNVERIFIED — transaction inclusion and confirmations not checked")
 
-    # Tx B — signature hash
     info(f"Tx B (signature hash): {T4_TX_B}")
-    info(f"  Payload: DRTIME/v1 + {CANONICAL_ROOT[:16]}... + sig_hash")
+    info(f"  Expected payload: DRTIME/v1 + {CANONICAL_ROOT[:16]}... + sig_hash")
     info(f"  Expected sig hash: {ISSUE_SIG_HASH}")
-    info("  Status: committed on testnet4 — verify on any testnet4 explorer")
-    results.append(True)  # Cannot verify locally; recorded for manual check
+    info("  Status: UNVERIFIED — transaction inclusion and confirmations not checked")
 
-    # Verify the DRTIME/v1 payload structure
-    payload = b"DRTIME/v1" + bytes.fromhex(CANONICAL_ROOT) + bytes.fromhex(ISSUE_BUNDLE_HASH)
-    info(f"")
-    info(f"DRTIME/v1 payload size: {len(payload)} bytes (expected 73)")
-    if len(payload) == 73:
-        ok("DRTIME/v1 payload structure is correct (73 bytes)")
-        results.append(True)
-    else:
-        fail(f"DRTIME/v1 payload size mismatch: {len(payload)} != 73")
-        results.append(False)
+    payloads = (
+        ("Tx A", ISSUE_BUNDLE_HASH),
+        ("Tx B", ISSUE_SIG_HASH),
+    )
+    for label, digest in payloads:
+        payload = (
+            b"DRTIME/v1"
+            + bytes.fromhex(CANONICAL_ROOT)
+            + bytes.fromhex(digest)
+        )
+        if len(payload) == 73:
+            ok(f"{label} expected payload has the specified 73-byte shape")
+            results.append(True)
+        else:
+            fail(f"{label} expected payload is {len(payload)} bytes, not 73")
+            results.append(False)
 
-    # Check that the fork block 43924 commits these txids
+    # A fork-chain marker is only a local record of the claimed txids.
     from excalibur_wallet.checkpoints import scan_attestations, CHAIN_PATH
     scan = scan_attestations(CHAIN_PATH)
     t4_found = False
@@ -250,15 +255,20 @@ def verify_testnet4():
         if m["kind"] == "drtime-3chains":
             text = m.get("text", "")
             if T4_TX_A[:8] in text and T4_TX_B[:8] in text:
-                ok(f"Fork block {m['height']} commits both testnet4 txids")
+                ok(f"Fork block {m['height']} marker mentions both txids "
+                   "(not proof of testnet4 inclusion)")
                 t4_found = True
-                results.append(True)
                 break
     if not t4_found:
-        info("Testnet4 txids not found in fork chain marker (may need chain scan)")
-        results.append(True)  # Not a failure — the txids are known
+        info("No fork-chain marker mentioning both txids was found")
+    results.append(t4_found)
 
-    return {"status": "ok", "results": results, "note": "testnet4 txs require explorer verification"}
+    return {
+        "status": "partial" if all(results) else "fail",
+        "results": results,
+        "unverified": ["testnet4 inclusion and confirmations for Tx A and Tx B"],
+        "note": "local payload shape and marker text do not prove testnet4 inclusion",
+    }
 
 # =============================================================================
 # CHAIN 3: BITCOIN MAINNET
@@ -380,11 +390,21 @@ def verify_trifold_signature():
 # LINEAGE VERIFICATION
 # =============================================================================
 
+def lineage_marker_status(markers, lineage):
+    """Return marker-presence status; never treat markers as signature proof."""
+    by_height = {m["height"]: m for m in markers}
+    found = [leg["height"] in by_height for leg in lineage]
+    status = "partial" if found and all(found) else "fail"
+    return status, found
+
+
 def verify_lineage():
-    """Verify the chain of descent from Bitcoin genesis to this countersignature."""
-    section("LINEAGE — CHAIN OF DESCENT")
+    """Report documented lineage markers without claiming key ownership."""
+    section("LINEAGE MARKERS — NOT A PROOF OF CONTROL")
     results = []
 
+    info("This section checks marker presence only; it does not verify a")
+    info("signature chain from 1A1z or prove control of the genesis key.")
     lineage = [
         ("Bitcoin genesis", "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa", "nonce 2083236893"),
         ("Fork block 25344", "root 65ef9c66...", "Dr. Time genesis countersignature"),
@@ -394,24 +414,26 @@ def verify_lineage():
 
     for name, root, desc in lineage:
         info(f"  {name}: {root} — {desc}")
-        results.append(True)
 
-    # Check lineage in fork chain
+    # Check only whether the documented marker records are present.
     from excalibur_wallet.checkpoints import scan_attestations, CHAIN_PATH, LINEAGE
     scan = scan_attestations(CHAIN_PATH)
-    by_height = {m["height"]: m for m in scan["markers"]}
+    status, found = lineage_marker_status(scan["markers"], LINEAGE)
 
-    ok("Lineage blocks found in fork chain:")
-    for leg in LINEAGE:
-        hit = by_height.get(leg["height"])
-        if hit:
-            ok(f"  Block {leg['height']}: {leg['label']} (root prefix: {leg['prefix']})")
+    for leg, present in zip(LINEAGE, found):
+        if present:
+            ok(f"  Block {leg['height']}: marker present for {leg['label']} "
+               "(presence only; no signature check)")
             results.append(True)
         else:
-            info(f"  Block {leg['height']}: {leg['label']} (not in current chain scan)")
-            results.append(True)
+            fail(f"  Block {leg['height']}: marker missing for {leg['label']}")
+            results.append(False)
 
-    return {"status": "ok", "results": results}
+    return {
+        "status": status,
+        "results": results,
+        "note": "marker presence is not cryptographic proof of lineage or control",
+    }
 
 # =============================================================================
 # SCOPE VERIFICATION
@@ -453,6 +475,7 @@ def verify_scope():
                 results.append(False)
         info(f"Security: {scope.get('security', 'unknown')}")
         info(f"What it is: {scope.get('what_it_is', 'unknown')}")
+        info("This does not establish a cryptographic link to the 1A1z key.")
     else:
         # Check the 'what' field for key disclaimers
         if "not satoshi" in what:
@@ -481,7 +504,8 @@ def verify_scope():
         results.append(True)
 
         info(f"Security: SHA-256 preimage resistance only")
-        info(f"What it is: descendant chain countersigning the strangest block in Bitcoin's history")
+        info("What it is: a Trifold signature over the specified block header")
+        info("This does not establish a cryptographic link to the 1A1z key.")
 
     return {"status": "ok" if all(results) else "fail", "results": results}
 
@@ -492,7 +516,7 @@ def verify_scope():
 def main():
     print()
     print("=" * 78)
-    print("  DR. TIME — THREE-CHAIN COUNTERSIGNATURE VERIFICATION")
+    print("  DR. TIME — THREE-CHAIN CLAIM AUDIT")
     print("  Bitcoin bad block 74638 — the 2010 value-overflow block")
     print("  184,467,440,737.09551616 BTC from nothing")
     print("=" * 78)
@@ -506,7 +530,7 @@ def main():
         "chain3_mainnet": verify_mainnet(),
     }
 
-    # Final verdict
+    # Final verdict: passing local booleans is not enough if any section is partial.
     section("FINAL VERDICT")
     print()
 
@@ -533,12 +557,13 @@ def main():
     print(f"  Total: {passed}/{total} checks passed")
     print()
 
-    if passed == total:
-        print("  VERDICT: ALL VERIFICATIONS PASSED")
-        print("  The Dr. Time countersignature is valid across all three chains.")
+    all_verified = all_reports_verified(all_results)
+    if all_verified:
+        print("  VERDICT: ALL LOCAL VERIFICATION SECTIONS PASSED")
+        print("  This is not proof of 1A1z key control or global chain canonicality.")
     else:
-        print("  VERDICT: SOME VERIFICATIONS NEED ATTENTION")
-        print("  Check the [FAIL] items above.")
+        print("  VERDICT: INCOMPLETE — REVIEW PARTIAL, ARMED, AND FAILING SECTIONS")
+        print("  Unverified external inclusion is not counted as a pass.")
 
     print()
     print("=" * 78)
@@ -546,7 +571,7 @@ def main():
     print("=" * 78)
     print()
 
-    return 0 if passed == total else 1
+    return 0 if all_verified else 1
 
 if __name__ == "__main__":
     sys.exit(main())

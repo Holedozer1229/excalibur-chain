@@ -40,6 +40,8 @@ from dataclasses import dataclass, field
 from typing import Optional, Dict, List, Tuple
 from pathlib import Path
 
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
 logger = logging.getLogger(__name__)
 
 
@@ -146,17 +148,72 @@ class AtomicSwapProtocol:
         """Initialize the atomic swap protocol engine.
         
         Args:
-            data_dir: Directory to persist swap state (default: ~/.excal_wallet/swaps)
+            data_dir: Directory to persist swap state (default: ~/.excal_wallet/swaps or $EXCAL_SWAP_DATA_DIR)
         """
         if data_dir is None:
-            data_dir = os.path.join(os.path.expanduser("~"), ".excal_wallet", "swaps")
+            data_dir = os.environ.get(
+                "EXCAL_SWAP_DATA_DIR",
+                os.path.join(os.path.expanduser("~"), ".excal_wallet", "swaps")
+            )
         
         self._data_dir = Path(data_dir)
         self._data_dir.mkdir(parents=True, exist_ok=True)
+        self._vault_key_file = self._data_dir / ".swap_vault.key"
+        self._vault_key = self._get_or_create_vault_key()
         
         self._swaps: Dict[str, AtomicSwap] = {}
         self._lock = threading.Lock()
         self._load_swaps()
+
+    def _get_or_create_vault_key(self) -> bytes:
+        """Load or initialize a 256-bit vault key for encrypting secrets at rest."""
+        if self._vault_key_file.exists():
+            try:
+                key = self._vault_key_file.read_bytes()
+                if len(key) == 32:
+                    return key
+            except Exception as e:
+                logger.warning(f"Failed to read vault key: {e}")
+        key = secrets.token_bytes(32)
+        try:
+            self._vault_key_file.write_bytes(key)
+            if hasattr(os, "chmod"):
+                try:
+                    os.chmod(self._vault_key_file, 0o600)
+                except OSError:
+                    pass
+        except Exception as e:
+            logger.warning(f"Failed to persist vault key: {e}")
+        return key
+
+    def _encrypt_secret(self, secret: Optional[bytes]) -> str:
+        """Encrypt secret bytes using AES-256-GCM. Returns hex string."""
+        if not secret:
+            return ""
+        try:
+            aesgcm = AESGCM(self._vault_key)
+            nonce = secrets.token_bytes(12)
+            ct = aesgcm.encrypt(nonce, secret, None)
+            return (nonce + ct).hex()
+        except Exception as e:
+            logger.error(f"Failed to encrypt swap secret: {e}")
+            return ""
+
+    def _decrypt_secret(self, enc_hex: str) -> Optional[bytes]:
+        """Decrypt AES-256-GCM encrypted secret hex string."""
+        if not enc_hex:
+            return None
+        try:
+            raw = bytes.fromhex(enc_hex)
+            if len(raw) < 28:
+                return None
+            nonce = raw[:12]
+            ct = raw[12:]
+            aesgcm = AESGCM(self._vault_key)
+            return aesgcm.decrypt(nonce, ct, None)
+        except Exception as e:
+            logger.error(f"Failed to decrypt swap secret: {e}")
+            return None
     
     def _load_swaps(self):
         """Load persisted swaps from disk."""
@@ -173,27 +230,39 @@ class AtomicSwapProtocol:
                 logger.warning(f"Failed to load swaps: {e}")
     
     def _save_swaps(self):
-        """Persist all swaps to disk."""
+        """Persist all swaps to disk with encrypted secrets."""
         swap_file = self._data_dir / "swaps.json"
         data = {
             "swaps": [self._swap_to_dict(s) for s in self._swaps.values()]
         }
         tmp = swap_file.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, indent=2, default=str))
+        if hasattr(os, "chmod"):
+            try:
+                os.chmod(tmp, 0o600)
+            except OSError:
+                pass
         tmp.replace(swap_file)
+        if hasattr(os, "chmod"):
+            try:
+                os.chmod(swap_file, 0o600)
+            except OSError:
+                pass
     
     def _dict_to_swap(self, data: dict) -> Optional[AtomicSwap]:
-        """Convert dictionary to AtomicSwap object."""
+        """Convert dictionary to AtomicSwap object, decrypting protected secrets."""
         try:
             def htlc_from_dict(htlc_data):
                 if not htlc_data:
                     return None
+                preimage = None
+                if htlc_data.get("secret_preimage_enc"):
+                    preimage = self._decrypt_secret(htlc_data["secret_preimage_enc"])
+                elif htlc_data.get("secret_preimage"):
+                    preimage = bytes.fromhex(htlc_data["secret_preimage"])
                 return HtlcParameters(
                     secret_hash=bytes.fromhex(htlc_data.get("secret_hash", "")),
-                    secret_preimage=(
-                        bytes.fromhex(htlc_data["secret_preimage"])
-                        if htlc_data.get("secret_preimage") else None
-                    ),
+                    secret_preimage=preimage,
                     refund_address=bytes.fromhex(htlc_data.get("refund_address", "")),
                     claim_address=bytes.fromhex(htlc_data.get("claim_address", "")),
                     timeout_blocks=htlc_data.get("timeout_blocks", 0),
@@ -205,13 +274,19 @@ class AtomicSwapProtocol:
                     refund_txid=htlc_data.get("refund_txid", ""),
                 )
 
+            preimage = None
+            if data.get("secret_preimage_enc"):
+                preimage = self._decrypt_secret(data["secret_preimage_enc"])
+            elif data.get("secret_preimage"):
+                preimage = bytes.fromhex(data["secret_preimage"])
+
             swap = AtomicSwap(
                 swap_id=data["swap_id"],
                 direction=SwapDirection(data["direction"]),
                 status=SwapStatus(data["status"]),
                 created_at=data.get("created_at", time.time()),
                 updated_at=data.get("updated_at", time.time()),
-                secret_preimage=bytes.fromhex(data["secret_preimage"]) if data.get("secret_preimage") else None,
+                secret_preimage=preimage,
                 secret_hash=bytes.fromhex(data["secret_hash"]) if data.get("secret_hash") else b"",
                 excal_htlc=htlc_from_dict(data.get("excal_htlc")),
                 btc_htlc=htlc_from_dict(data.get("btc_htlc")),
@@ -234,13 +309,14 @@ class AtomicSwapProtocol:
             return None
     
     def _swap_to_dict(self, swap: AtomicSwap) -> dict:
-        """Convert AtomicSwap to dictionary for persistence."""
+        """Convert AtomicSwap to dictionary for persistence with encrypted secrets."""
         def htlc_to_dict(htlc):
             if not htlc:
                 return None
             return {
                 "secret_hash": htlc.secret_hash.hex(),
-                "secret_preimage": htlc.secret_preimage.hex() if htlc.secret_preimage else "",
+                "secret_preimage": "",  # NEVER persist plaintext preimage to disk
+                "secret_preimage_enc": self._encrypt_secret(htlc.secret_preimage),
                 "refund_address": htlc.refund_address.hex(),
                 "claim_address": htlc.claim_address.hex(),
                 "timeout_blocks": htlc.timeout_blocks,
@@ -258,7 +334,8 @@ class AtomicSwapProtocol:
             "status": swap.status.value,
             "created_at": swap.created_at,
             "updated_at": swap.updated_at,
-            "secret_preimage": swap.secret_preimage.hex() if swap.secret_preimage else "",
+            "secret_preimage": "",  # Stripped for disk security
+            "secret_preimage_enc": self._encrypt_secret(swap.secret_preimage),
             "secret_hash": swap.secret_hash.hex() if swap.secret_hash else "",
             "excal_htlc": htlc_to_dict(swap.excal_htlc),
             "btc_htlc": htlc_to_dict(swap.btc_htlc),
@@ -344,6 +421,23 @@ class AtomicSwapProtocol:
                 if direction == SwapDirection.EXCAL_TO_BTC
                 else BTC_TO_EXCAL_REFUND_BLOCKS
             )
+
+        # Enforce directional timelock safety margins to prevent chain stall race conditions
+        MIN_SAFETY_MARGIN_BLOCKS = 24  # at least ~4 hours safety delta
+        if direction == SwapDirection.EXCAL_TO_BTC:
+            if excal_timeout < effective_btc_timeout + MIN_SAFETY_MARGIN_BLOCKS:
+                raise AtomicSwapError(
+                    f"Unsafe timelock: EXCAL refund timelock ({excal_timeout}) must exceed "
+                    f"BTC refund timelock ({effective_btc_timeout}) by at least "
+                    f"{MIN_SAFETY_MARGIN_BLOCKS} blocks to prevent claim race conditions."
+                )
+        else:
+            if effective_btc_timeout < excal_timeout + MIN_SAFETY_MARGIN_BLOCKS:
+                raise AtomicSwapError(
+                    f"Unsafe timelock: BTC refund timelock ({effective_btc_timeout}) must exceed "
+                    f"EXCAL refund timelock ({excal_timeout}) by at least "
+                    f"{MIN_SAFETY_MARGIN_BLOCKS} blocks to prevent claim race conditions."
+                )
 
         swap = AtomicSwap(
             swap_id=swap_id,

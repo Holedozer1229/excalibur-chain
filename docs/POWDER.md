@@ -9,9 +9,12 @@ Bitcoin forever:
 2. **The 1A1z Tribute.** The same capsule, plus a 546-sat output paid
    to the genesis address `1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa` —
    speaking *to* the first address, from a chain that descends from it.
-3. **QDAY/v1 — the Countersignature.** A hash-only post-quantum
-   (Trifold) signature over the byte-exact Bitcoin genesis header,
-   its root and bundle hash carried on mainnet.
+3. **QDAY/v1 — the proposed countersignature.** Intended as an EXCAL
+   Trifold attestation over the byte-exact Bitcoin genesis header. The
+   repository contains a coinbase text marker claiming this attestation,
+   but no verifiable signature bundle or QDAY mainnet transaction. A
+   Trifold attestation would not prove Satoshi's identity or control of
+   the 1A1z key.
 
 The only missing ingredient is powder: each broadcast spends from the
 dedicated Aether Genesis Key, and it has never been funded.

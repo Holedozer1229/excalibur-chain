@@ -12,6 +12,7 @@ published BIP39 vector and is asserted in the test suite.
 """
 import hashlib
 import os
+import unicodedata
 
 _WORDS = None
 
@@ -65,7 +66,7 @@ def mnemonic_to_entropy(mnemonic: str) -> bytes:
     """Mnemonic -> entropy. Validates every word and the checksum."""
     words = _load_words()
     index = {w: i for i, w in enumerate(words)}
-    parts = mnemonic.strip().split()
+    parts = unicodedata.normalize("NFKD", mnemonic).strip().split()
     if len(parts) not in (12, 24):
         raise ValueError("mnemonic must be 12 or 24 words")
     data = 0
@@ -98,5 +99,9 @@ def mnemonic_to_seed(mnemonic: str, passphrase: str = "") -> bytes:
     # derive a different wallet.
     mnemonic_to_entropy(mnemonic)
     return hashlib.pbkdf2_hmac(
-        "sha512", mnemonic.strip().encode("utf-8"),
-        ("mnemonic" + passphrase).encode("utf-8"), 2048, 64)
+        "sha512",
+        unicodedata.normalize("NFKD", " ".join(mnemonic.split())).encode("utf-8"),
+        unicodedata.normalize("NFKD", "mnemonic" + passphrase).encode("utf-8"),
+        2048,
+        64,
+    )

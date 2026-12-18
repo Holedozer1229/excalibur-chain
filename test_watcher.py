@@ -90,4 +90,5 @@ check("prices", pw.price_for(25800) == 21000
       and pw.price_for(26400) == 5000000)
 
 print(f"\n{passed} passed, {failed} failed")
-sys.exit(1 if failed else 0)
+if __name__ == "__main__":
+    sys.exit(1 if failed else 0)

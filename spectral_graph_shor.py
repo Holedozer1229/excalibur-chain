@@ -1850,15 +1850,16 @@ def run_tests():
     else:
         test("ECDLP: medium key=12345 not recovered", False)
     
-    # --- Test 20: Cos(0) identity ---
-    print("\n  [Cos(0) Identity]")
-    # cos(0) = 1 is the identity operator's eigenvalue
-    cos_zero = math.cos(0)
-    test(f"cos(0) = {cos_zero} (identity operator eigenvalue)", cos_zero == 1.0)
-    
-    # The scalar wave at t=0: φ(0) = Σ 1/γₖ
-    phi_at_zero = sw.phi(0)
-    test(f"φ(0) = Σ 1/γₖ = {phi_at_zero:.6f} > 0", phi_at_zero > 0)
+    # --- Test 20: Scalar cosine and scalar wave at zero ---
+    print("\n  [Scalar Wave at Zero]")
+    cos_zero = math.cos(0.0)
+    test(f"Scalar cosine cos(0) = {cos_zero}", cos_zero == 1.0)
+
+    # At t=0, φ(t) is the finite sum Σ 1/γₖ over the configured zeros.
+    phi_at_zero = sw.phi(0.0)
+    expected_phi_at_zero = sum(1.0 / gamma for gamma in RIEMANN_ZEROS)
+    test(f"Finite scalar-wave sum at zero: φ(0) = {phi_at_zero:.6f}",
+         math.isclose(phi_at_zero, expected_phi_at_zero, rel_tol=1e-12, abs_tol=1e-12))
     
     # --- Summary ---
     print(f"\n{'='*70}")

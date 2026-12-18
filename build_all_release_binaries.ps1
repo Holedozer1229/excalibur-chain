@@ -1,6 +1,7 @@
 # Build all release binaries and Inno Setup installer package
 $ErrorActionPreference = "Stop"
 $python = Join-Path $PSScriptRoot ".venv\Scripts\python.exe"
+$version = "3.1.3"
 
 Write-Host "=============================================" -ForegroundColor Cyan
 Write-Host "  Building All AetherionEXCAL Release Binaries" -ForegroundColor Cyan
@@ -32,10 +33,14 @@ $iscc = "C:\Program Files\Inno Setup 7\ISCC.exe"
 if (-not (Test-Path $iscc)) {
     throw "Inno Setup compiler not found: $iscc"
 }
+New-Item -ItemType Directory -Force -Path "installer" | Out-Null
 & $iscc "AetherionEXCAL-installer.iss"
 if ($LASTEXITCODE -ne 0) {
     throw "Inno Setup compilation failed with exit code $LASTEXITCODE."
 }
+
+$walletRelease = "installer\EXCAL-Wallet-$version-x64.exe"
+Copy-Item -LiteralPath "dist\EXCAL-Wallet.exe" -Destination $walletRelease -Force
 
 $artifacts = @(
     "dist\AetherionEXCAL.exe",
@@ -44,7 +49,8 @@ $artifacts = @(
     "dist\AetherionEXCAL-StratumMiner.exe",
     "dist\AetherionEXCAL-P2P.exe",
     "dist\AetherionEXCAL-AutonomousNode.exe",
-    "installer\AetherionEXCAL-SkyNet-Full-3.1.2.exe"
+    "installer\AetherionEXCAL-SkyNet-Full-$version.exe",
+    $walletRelease
 )
 foreach ($artifact in $artifacts) {
     if (-not (Test-Path $artifact) -or (Get-Item $artifact).Length -eq 0) {

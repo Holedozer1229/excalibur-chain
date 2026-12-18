@@ -1,10 +1,13 @@
 # Excalibur-Chain Documentation
 
-title: Excalibur-Chain
-description: SphinxOS Nexus - Grand Unified Quantum Blockchain Organism
+title: Excalibur-Chain | EXCAL
+description: EXCAL is a Bitcoin hard fork with an opcode-free locking system and public verification tools.
 theme: jekyll-theme-cayman
 show_downloads: true
+url: https://holedozer1229.github.io
+baseurl: /excalibur-chain
 github:
-  zip_url: https://github.com/excalibur-chain/excalibur-chain
-  repo_url: https://github.com/excalibur-chain/excalibur-chain
-  owner_name: excalibur-chain
+  zip_url: https://github.com/Holedozer1229/excalibur-chain/archive/refs/heads/master.zip
+  repo_url: https://github.com/Holedozer1229/excalibur-chain
+  owner_name: Holedozer1229
+  repo_name: excalibur-chain

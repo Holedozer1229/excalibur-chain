@@ -42,6 +42,78 @@ CHAIN_FILE = os.environ.get("EXCAL_CHAIN_FILE") or (
 )
 RPC_PORT = int(os.environ.get("FORK_RPC_PORT", "9432"))
 
+_STARTUP_PROGRESS_LOCK = threading.Lock()
+_STARTUP_PROGRESS = {
+    "status": "idle",
+    "phase": "idle",
+    "progress": 0,
+    "message": "Node is not running",
+    "current": None,
+    "total": None,
+    "_active": False,
+}
+
+
+def _begin_startup():
+    with _STARTUP_PROGRESS_LOCK:
+        _STARTUP_PROGRESS.update({
+            "status": "starting",
+            "phase": "starting",
+            "progress": 0,
+            "message": "Starting node",
+            "current": None,
+            "total": None,
+            "_active": True,
+        })
+
+
+def _set_startup_progress(phase, progress, message, current=None, total=None):
+    with _STARTUP_PROGRESS_LOCK:
+        if (not _STARTUP_PROGRESS["_active"]
+                or _STARTUP_PROGRESS["status"] != "starting"):
+            return
+        _STARTUP_PROGRESS.update({
+            "phase": phase,
+            "progress": max(0, min(99, float(progress))),
+            "message": message,
+            "current": current,
+            "total": total,
+        })
+
+
+def _finish_startup():
+    with _STARTUP_PROGRESS_LOCK:
+        if not _STARTUP_PROGRESS["_active"]:
+            return
+        _STARTUP_PROGRESS.update({
+            "status": "ready",
+            "phase": "ready",
+            "progress": 100,
+            "message": "Node ready",
+            "current": None,
+            "total": None,
+        })
+
+
+def _fail_startup():
+    with _STARTUP_PROGRESS_LOCK:
+        if not _STARTUP_PROGRESS["_active"]:
+            return
+        _STARTUP_PROGRESS.update({
+            "status": "failed",
+            "phase": "failed",
+            "message": "Node startup failed",
+            "current": None,
+            "total": None,
+        })
+
+
+def _get_startup_progress():
+    with _STARTUP_PROGRESS_LOCK:
+        return {key: value for key, value in _STARTUP_PROGRESS.items()
+                if key != "_active"}
+
+
 # --- consensus helpers (mirrors genesis_fork.py) ---
 
 # Import Camelot game API for RPC endpoints
@@ -90,9 +162,13 @@ class ChainStore:
         gf.use_network("fork")
         self.by_hash = {}
         self.by_height = {}
+        self._block_offsets = {}
         self.tip_height = -1
         self.tip_hash = None
         self.lock = threading.Lock()
+        self._wallet_history_lock = threading.Lock()
+        self._wallet_history_state = None
+        self._wallet_history_cache = None
         
         # Height checkpoint file — persists tip height & hash so the wallet
         # can validate the chain even after a node disconnect.
@@ -107,6 +183,7 @@ class ChainStore:
         self.utxo_complete = False
         self.utxo_error = "chain UTXO state has not been validated"
         self.spent_pairs = set()
+        self._validated_headers = None
         self.mempool = {}
         self.mempool_view = None
         self.mempool_spent_pairs = set()
@@ -191,19 +268,40 @@ class ChainStore:
 
     def _load(self):
         logger.info(f"Loading chain from {self.path} ...")
+        _set_startup_progress("indexing", 0, "Indexing chain data")
         t0 = time.time()
+        loaded_blocks = 0
         try:
-            with open(self.path, "r") as f:
-                for line in f:
-                    line = line.strip()
+            with open(self.path, "rb") as f:
+                file_size = os.fstat(f.fileno()).st_size
+                while True:
+                    offset = f.tell()
+                    line = f.readline()
                     if not line:
+                        break
+                    if not line.strip():
                         continue
-                    rec = json.loads(line)
+                    rec = json.loads(line.decode("utf-8"))
                     h = rec["hash"]
-                    self.by_hash[h] = rec
+                    self.by_hash[h] = self._header_record(rec)
+                    self._block_offsets[h] = (
+                        offset, len(line), hashlib.sha256(line).digest()
+                    )
                     if rec["height"] > self.tip_height:
                         self.tip_height = rec["height"]
                         self.tip_hash = h
+                    loaded_blocks += 1
+                    if loaded_blocks % 1000 == 0:
+                        progress = 25 * f.tell() / max(file_size, 1)
+                        _set_startup_progress(
+                            "indexing", progress, "Indexing chain data",
+                            current=loaded_blocks,
+                        )
+                    if loaded_blocks % 5000 == 0:
+                        logger.info(
+                            "Read %d chain records; current tip height %d",
+                            loaded_blocks, self.tip_height,
+                        )
         except FileNotFoundError:
             logger.warning(f"Chain file not found: {self.path}, starting empty")
             return
@@ -216,9 +314,12 @@ class ChainStore:
         # the height index from the selected tip's parent links instead of
         # letting file order choose a block independently at each height.
         if self.tip_hash is not None:
+            _set_startup_progress("selecting_chain", 25,
+                                  "Selecting the active chain")
             active_by_height = {}
             current = self.by_hash.get(self.tip_hash)
             expected_height = self.tip_height
+            active_blocks = 0
             while current is not None:
                 current_height = current.get("height")
                 if current_height != expected_height:
@@ -227,6 +328,14 @@ class ChainStore:
                         f"expected {expected_height}, found {current_height}"
                     )
                 active_by_height[expected_height] = current
+                active_blocks += 1
+                if active_blocks % 1000 == 0:
+                    progress = 25 + 5 * active_blocks / max(self.tip_height + 1, 1)
+                    _set_startup_progress(
+                        "selecting_chain", progress,
+                        "Selecting the active chain", current=active_blocks,
+                        total=self.tip_height + 1,
+                    )
                 if expected_height == 0:
                     break
 
@@ -245,6 +354,8 @@ class ChainStore:
             if 0 not in active_by_height:
                 raise ValueError("active chain does not reach genesis")
             self.by_height = active_by_height
+        _set_startup_progress("rebuilding_state", 30,
+                              "Validating chain and rebuilding balances")
 
         elapsed = time.time() - t0
         side_blocks = len(self.by_hash) - len(self.by_height)
@@ -252,6 +363,39 @@ class ChainStore:
                     f"tip height {self.tip_height} "
                     f"({self.tip_hash[:16] if self.tip_hash else 'none'}...) in {elapsed:.1f}s")
         self._rebuild_utxo()
+
+    @staticmethod
+    def _header_record(rec):
+        """Keep the chain index small; block bodies remain in the JSONL file."""
+        return {key: rec[key] for key in (
+            "height", "version", "prev", "merkle", "time", "bits",
+            "nonce", "hash",
+        )}
+
+    def _load_block_record(self, record):
+        """Load a full block record from disk, or pass through in-memory fixtures."""
+        if record is None or "txs" in record:
+            return record
+
+        location = getattr(self, "_block_offsets", {}).get(record.get("hash"))
+        if location is None:
+            raise ValueError(f"block body location unavailable for {record.get('hash')}")
+        offset, length, expected_digest = location
+        with open(self.path, "rb") as f:
+            f.seek(offset)
+            raw = f.read(length)
+        if len(raw) != length:
+            raise ValueError(f"truncated block record at offset {offset}")
+        if hashlib.sha256(raw).digest() != expected_digest:
+            raise ValueError(f"block record changed at offset {offset}")
+        full_record = json.loads(raw.decode("utf-8"))
+        for key in (
+            "height", "version", "prev", "merkle", "time", "bits",
+            "nonce", "hash",
+        ):
+            if full_record.get(key) != record.get(key):
+                raise ValueError(f"block index mismatch for {record.get('hash')}")
+        return full_record
 
     @staticmethod
     def _block_bytes(rec):
@@ -306,18 +450,27 @@ class ChainStore:
         """Replay and validate every active-chain transaction before enabling RPC."""
         import txscript
 
+        total_heights = self.tip_height + 1
+        _set_startup_progress(
+            "rebuilding_state", 30,
+            "Validating chain and rebuilding balances", current=0,
+            total=total_heights,
+        )
         utxo = {}
         spent_pairs = set()
         validated = []
         try:
             if self.tip_height < 0:
                 raise ValueError("chain is empty")
+            logger.info("Validating active chain and rebuilding UTXO state through height %d",
+                        self.tip_height)
             gf.verify_genesis("fork")
             previous = None
             for height in range(self.tip_height + 1):
-                rec = self.by_height.get(height)
-                if rec is None:
+                header = self.by_height.get(height)
+                if header is None:
                     raise ValueError(f"chain history is missing height {height}")
+                rec = self._load_block_record(header)
                 blk = self._block_bytes(rec)
                 header_hash = gf.sha256d(gf.ser_header(
                     blk["version"], blk["prev"], blk["merkle"], blk["time"],
@@ -346,6 +499,15 @@ class ChainStore:
                         raise ValueError(f"block {height} failed validation: {bad}")
                     txscript.apply_block_txs(blk["txs"], utxo, height)
                     spent_pairs = next_spent
+                if height and height % 5000 == 0:
+                    logger.info("Validated active chain through height %d", height)
+                if height % 500 == 0 or height == self.tip_height:
+                    progress = 30 + 64 * (height + 1) / max(total_heights, 1)
+                    _set_startup_progress(
+                        "rebuilding_state", progress,
+                        "Validating chain and rebuilding balances",
+                        current=height + 1, total=total_heights,
+                    )
                 previous = header_hash
                 validated.append({key: blk[key] for key in (
                     "version", "prev", "merkle", "time", "bits", "nonce")}
@@ -356,6 +518,7 @@ class ChainStore:
             self.mempool_spent_pairs = set(spent_pairs)
             self.utxo_complete = True
             self.utxo_error = None
+            self._validated_headers = validated
             logger.info("Validated UTXO state: %d outputs, %d spent Trifold leaves",
                         len(utxo), len(spent_pairs))
         except Exception as exc:
@@ -365,12 +528,46 @@ class ChainStore:
             self.mempool_spent_pairs = set()
             self.utxo_complete = False
             self.utxo_error = str(exc)
+            self._validated_headers = None
             logger.error("UTXO state unavailable; balance and spending remain disabled: %s",
                          exc)
+        _set_startup_progress(
+            "finalizing", 95,
+            "Finalizing node state" if self.utxo_complete else
+            "Finalizing with limited wallet state",
+            current=total_heights, total=total_heights,
+        )
     
     def _calculate_metrics(self):
         """Calculate chain-wide metrics for AetherionEXCAL dashboard."""
         with self.lock:
+            if not self.by_height:
+                return
+
+            total_diff = 0
+            total_blocks = len(self.by_height)
+            for index, rec in enumerate(self.by_height.values()):
+                bits = rec.get("bits", 0)
+                if isinstance(bits, str):
+                    bits = int(bits, 16)
+                target = bits_to_target(bits)
+                if target > 0:
+                    total_diff += (
+                        0x00000000FFFF0000000000000000000000000000000000000000000000000000
+                        // target
+                    )
+                if index % 1000 == 0:
+                    progress = 95 + 4 * (index + 1) / total_blocks
+                    _set_startup_progress(
+                        "calculating_metrics", progress,
+                        "Calculating chain metrics", current=index + 1,
+                        total=total_blocks,
+                    )
+            self.metrics["total_difficulty"] = total_diff
+            self.metrics["blocks_processed"] = len(self.by_height)
+            self.metrics["last_block_time"] = self.by_height.get(
+                self.tip_height, {}
+            ).get("time")
             if len(self.by_height) < 2:
                 return
             
@@ -385,23 +582,36 @@ class ChainStore:
             if block_times:
                 self.metrics["avg_block_time"] = sum(block_times) / len(block_times)
             
-            # Calculate total difficulty
-            total_diff = 0
-            for rec in self.by_height.values():
-                bits = rec.get("bits", 0)
-                if isinstance(bits, str):
-                    bits = int(bits, 16)
-                target = bits_to_target(bits)
-                if target > 0:
-                    total_diff += 0x00000000FFFF0000000000000000000000000000000000000000000000000000 // target
-            self.metrics["total_difficulty"] = total_diff
-            
             # Estimate hashrate (blocks per second * difficulty)
             if self.metrics["avg_block_time"] > 0:
                 self.metrics["hashrate_estimate"] = total_diff / (self.metrics["avg_block_time"] * len(self.by_height))
-            
-            self.metrics["blocks_processed"] = len(self.by_height)
-            self.metrics["last_block_time"] = self.by_height.get(self.tip_height, {}).get("time")
+
+    def _update_metrics_for_block(self, block, height):
+        """Update chain metrics without rescanning the entire chain per block."""
+        target = bits_to_target(block["bits"])
+        if target > 0:
+            difficulty = (
+                0x00000000FFFF0000000000000000000000000000000000000000000000000000
+                // target
+            )
+            self.metrics["total_difficulty"] += difficulty
+
+        if height < 100:
+            block_times = [
+                self.by_height[index]["time"] - self.by_height[index - 1]["time"]
+                for index in range(1, height + 1)
+            ]
+            self.metrics["avg_block_time"] = (
+                sum(block_times) / len(block_times) if block_times else 0
+            )
+
+        self.metrics["blocks_processed"] = height + 1
+        self.metrics["last_block_time"] = block["time"]
+        if self.metrics["avg_block_time"] > 0:
+            self.metrics["hashrate_estimate"] = (
+                self.metrics["total_difficulty"]
+                / (self.metrics["avg_block_time"] * (height + 1))
+            )
 
     def _rec_to_rpc(self, rec):
         """Convert a chain record to the RPC response format.
@@ -423,6 +633,7 @@ class ChainStore:
             rec = self.by_hash.get(block_hash)
             if rec is None:
                 return None
+            rec = self._load_block_record(rec)
             return self._rec_to_rpc(rec)
 
     def _block_summary(self, rec):
@@ -452,6 +663,7 @@ class ChainStore:
                 rec = self.by_height.get(identifier)
             else:
                 rec = self.by_hash.get(str(identifier).lower())
+            rec = self._load_block_record(rec)
             return self._block_summary(rec) if rec is not None else None
 
     def getrecentblocks(self, count=12):
@@ -466,7 +678,8 @@ class ChainStore:
                 for height in range(start, max(-1, start - count), -1)
                 if height in self.by_height
             ]
-        return [self._block_summary(rec) for rec in recent]
+        return [self._block_summary(self._load_block_record(rec))
+                for rec in recent]
 
     def getmempoolinfo(self):
         import txscript
@@ -506,8 +719,33 @@ class ChainStore:
                 "txs": [bytes.fromhex(tx) if isinstance(tx, str) else bytes(tx)
                         for tx in blk.get("txs", [])],
             }
+            auxpow = blk.get("auxpow")
+            if auxpow is not None:
+                candidate["auxpow"] = {
+                    "parent_header": (
+                        bytes.fromhex(auxpow["parent_header"])
+                        if isinstance(auxpow["parent_header"], str)
+                        else bytes(auxpow["parent_header"])
+                    ),
+                    "parent_coinbase": (
+                        bytes.fromhex(auxpow["parent_coinbase"])
+                        if isinstance(auxpow["parent_coinbase"], str)
+                        else bytes(auxpow["parent_coinbase"])
+                    ),
+                    "coinbase_branch": [
+                        bytes.fromhex(item) if isinstance(item, str) else bytes(item)
+                        for item in auxpow["coinbase_branch"]
+                    ],
+                    "coinbase_index": int(auxpow["coinbase_index"]),
+                }
         except (KeyError, TypeError, ValueError, OverflowError) as exc:
             return None, f"malformed block: {exc}"
+        if ("auxpow" in candidate
+                and (len(candidate["auxpow"]["parent_header"]) != 80
+                     or not candidate["auxpow"]["parent_coinbase"]
+                     or any(len(branch) != 32 for branch in
+                            candidate["auxpow"]["coinbase_branch"]))):
+            return None, "malformed block: invalid AuxPoW attachment"
         if not self.utxo_complete:
             return None, f"validated UTXO state unavailable: {self.utxo_error}"
 
@@ -520,11 +758,16 @@ class ChainStore:
             if candidate["prev"].hex() != parent_rec["hash"]:
                 return None, "block must extend the validated active-chain tip"
             height = self.tip_height + 1
-            chain = [self._header_only(self.by_height[h])
-                     for h in range(self.tip_height + 1)]
+            chain = self._validated_headers
+            if chain is None or len(chain) != height:
+                return None, "validated header history unavailable"
             next_spent = set(self.spent_pairs)
-            bad = gf.validate_block(candidate, chain[-1], height, chain,
-                                    utxo=self.utxo, spent_pairs=next_spent)
+            validator = (
+                gf.validate_auxpow if "auxpow" in candidate
+                else gf.validate_block
+            )
+            bad = validator(candidate, chain[-1], height, chain,
+                            utxo=self.utxo, spent_pairs=next_spent)
             if bad:
                 return None, bad
 
@@ -540,9 +783,21 @@ class ChainStore:
                 "nonce": candidate["nonce"], "hash": hash_hex,
                 "txs": [tx.hex() for tx in candidate["txs"]],
             }
+            if "auxpow" in candidate:
+                auxpow = candidate["auxpow"]
+                new_rec["auxpow"] = {
+                    "parent_header": auxpow["parent_header"].hex(),
+                    "parent_coinbase": auxpow["parent_coinbase"].hex(),
+                    "coinbase_branch": [
+                        item.hex() for item in auxpow["coinbase_branch"]
+                    ],
+                    "coinbase_index": auxpow["coinbase_index"],
+                }
+            encoded_record = (json.dumps(new_rec) + "\n").encode("utf-8")
             try:
-                with open(self.path, "a", encoding="utf-8") as f:
-                    f.write(json.dumps(new_rec) + "\n")
+                with open(self.path, "ab") as f:
+                    offset = f.tell()
+                    f.write(encoded_record)
                     f.flush()
                     os.fsync(f.fileno())
             except OSError as exc:
@@ -550,10 +805,22 @@ class ChainStore:
 
             txscript.apply_block_txs(candidate["txs"], self.utxo, height)
             self.spent_pairs = next_spent
-            self.by_hash[hash_hex] = new_rec
-            self.by_height[height] = new_rec
+            header_record = self._header_record(new_rec)
+            if not hasattr(self, "_block_offsets"):
+                self._block_offsets = {}
+            self._block_offsets[hash_hex] = (
+                offset, len(encoded_record),
+                hashlib.sha256(encoded_record).digest(),
+            )
+            self.by_hash[hash_hex] = header_record
+            self.by_height[height] = header_record
             self.tip_height = height
             self.tip_hash = hash_hex
+            chain.append({
+                key: candidate[key]
+                for key in ("version", "prev", "merkle", "time", "bits", "nonce")
+            } | {"txs": []})
+            self._update_metrics_for_block(candidate, height)
             
             # Update checkpoint height tracking
             self._checkpoint_height = height
@@ -567,7 +834,6 @@ class ChainStore:
             self.mempool_view = {key: list(entries) for key, entries in self.utxo.items()}
             self.mempool_spent_pairs = set(self.spent_pairs)
 
-        self._calculate_metrics()
         logger.info("Block accepted: height %d, hash %s...", height, hash_hex[:16])
         return {"height": height, "status": "accepted", "hash": hash_hex}, None
     
@@ -579,6 +845,7 @@ class ChainStore:
             rec = self.by_height.get(height)
             if rec is None:
                 return None
+            rec = self._load_block_record(rec)
             return self._rec_to_rpc(rec)
     
     def getmetrics(self):
@@ -669,6 +936,281 @@ class ChainStore:
                             "spendable": mature and not pending_spend,
                         })
         return {"complete": True, "utxos": result}
+
+    def getwallethistory(self, addresses):
+        history_lock = getattr(self, "_wallet_history_lock", None)
+        if history_lock is None:
+            history_lock = threading.Lock()
+            self._wallet_history_lock = history_lock
+        with history_lock:
+            return self._getwallethistory_locked(addresses)
+
+    def _getwallethistory_locked(self, addresses):
+        """Return confirmed and pending transactions involving wallet addresses."""
+        import txscript
+
+        if not self.utxo_complete:
+            return {
+                "complete": False,
+                "transactions": [],
+                "error": (
+                    "Wallet history RPC disabled: this node has no complete "
+                    f"validated chain ({self.utxo_error})."
+                ),
+            }
+        if not isinstance(addresses, list):
+            raise ValueError("expected an array of wallet addresses")
+
+        wanted = {}
+        for address in addresses:
+            try:
+                if (not isinstance(address, str) or len(address) != 40
+                        or address != address.upper()):
+                    raise ValueError
+                decoded_address = bytes.fromhex(address)
+                if len(decoded_address) != 20:
+                    raise ValueError
+                lock = txscript.lock_pqh(decoded_address)
+            except (AssertionError, TypeError, ValueError):
+                raise ValueError(f"invalid PQH address: {address!r}")
+            wanted[lock] = address
+
+        def raw_bytes(raw):
+            return bytes.fromhex(raw) if isinstance(raw, str) else bytes(raw)
+
+        with self.lock:
+            tip_height = self.tip_height
+            tip_hash = getattr(self, "tip_hash", None)
+            pending_raw = list(getattr(self, "mempool", {}).values())
+        p2p_node = getattr(ForkRPCHandler, "p2p_node", None)
+        if p2p_node is not None:
+            pending_raw.extend(list(getattr(p2p_node, "mempool", {}).values()))
+        try:
+            pending_fingerprint = tuple(sorted(
+                txscript.txid_display(raw_bytes(raw)) for raw in pending_raw
+            ))
+        except (TypeError, ValueError):
+            pending_fingerprint = None
+        address_key = tuple(sorted(wanted))
+        cache_key = (
+            tip_height, tip_hash, address_key, pending_fingerprint)
+        cached = getattr(self, "_wallet_history_cache", None)
+        if cached and cached[0] == cache_key:
+            return cached[1]
+
+        state = getattr(self, "_wallet_history_state", None)
+        state_height = state.get("height", -1) if state else -1
+        can_extend = bool(
+            state
+            and state.get("addresses") == address_key
+            and state_height <= tip_height
+        )
+        with self.lock:
+            ancestor = self.by_height.get(state_height) if can_extend else None
+            can_extend = bool(
+                can_extend
+                and ancestor is not None
+                and ancestor.get("hash") == state.get("hash")
+            )
+            if can_extend:
+                blocks = [self.by_height.get(height)
+                          for height in range(state_height + 1, tip_height + 1)]
+            else:
+                blocks = [self.by_height.get(height)
+                          for height in range(tip_height + 1)]
+        if can_extend:
+            previous_hash = state["hash"]
+            for block in blocks:
+                if (block is None or block.get("prev") != previous_hash):
+                    can_extend = False
+                    break
+                previous_hash = block.get("hash")
+            if not can_extend:
+                with self.lock:
+                    blocks = [self.by_height.get(height)
+                              for height in range(tip_height + 1)]
+        if not can_extend:
+            state = None
+        if any(block is None for block in blocks):
+            return {
+                "complete": False,
+                "transactions": [],
+                "error": "validated active-chain history is incomplete",
+            }
+
+        def display_script(script):
+            if len(script) == 21 and script[0] == 0x02:
+                return script[1:].hex().upper()
+            return script.hex()
+
+        if state:
+            rows = state["rows"]
+            known_txids = state["known_txids"]
+            unspent = state["unspent"]
+        else:
+            rows = []
+            known_txids = set()
+            unspent = {}
+        try:
+            for block_header in blocks:
+                block = self._load_block_record(block_header)
+                height = block["height"]
+                block_time = int(block.get("time", 0))
+                for tx_index, raw in enumerate(block.get("txs", [])):
+                    tx = raw_bytes(raw)
+                    parsed = txscript.parse_tx(tx)
+                    input_outputs = []
+                    if tx_index:
+                        for vin in parsed["vin"]:
+                            input_outputs.extend(
+                                unspent.pop((vin["prev"], vin["idx"]), []))
+
+                    txid = txscript.txid_display(tx)
+                    known_txids.add(txid)
+                    outputs = []
+                    txid_internal = txscript.txid_internal(tx)
+                    for index, vout in enumerate(parsed["vout"]):
+                        output = (vout["value"], vout["script"])
+                        outputs.append(output)
+                        unspent[(txid_internal, index)] = [output]
+
+                    wallet_inputs = [item for item in input_outputs
+                                     if item[1] in wanted]
+                    wallet_outputs = [item for item in outputs
+                                      if item[1] in wanted]
+                    if not wallet_inputs and not wallet_outputs:
+                        continue
+
+                    outgoing = bool(wallet_inputs)
+                    visible_outputs = [
+                        item for item in outputs if item[1] not in wanted
+                    ] if outgoing else wallet_outputs
+                    visible_inputs = [
+                        item for item in input_outputs if item[1] not in wanted
+                    ] if not outgoing else wallet_inputs
+                    value = sum(item[0] for item in visible_outputs)
+                    destinations = []
+                    for _amount, script in visible_outputs:
+                        destination = display_script(script)
+                        if destination not in destinations:
+                            destinations.append(destination)
+                    sources = []
+                    for _amount, script in visible_inputs:
+                        source = (wanted[script] if script in wanted
+                                  else display_script(script))
+                        if source not in sources:
+                            sources.append(source)
+                    total_inputs = sum(item[0] for item in input_outputs)
+                    total_outputs = sum(item[0] for item in outputs)
+                    rows.append({
+                        "tx_id": txid,
+                        "type": "transfer" if outgoing else "receive",
+                        "value": value,
+                        "fee": max(0, total_inputs - total_outputs)
+                               if input_outputs else 0,
+                        "from": ", ".join(sources),
+                        "to": ", ".join(destinations),
+                        "height": height,
+                        "timestamp": block_time,
+                        "status": "confirmed",
+                        "_order": tx_index,
+                    })
+
+            self._wallet_history_state = {
+                "addresses": address_key,
+                "height": tip_height,
+                "hash": tip_hash,
+                "rows": rows,
+                "known_txids": known_txids,
+                "unspent": unspent,
+            }
+            history_rows = [
+                dict(row, confirmations=tip_height - row["height"] + 1)
+                for row in rows
+            ]
+
+            pending = {}
+            pending_outputs = {}
+            for raw in pending_raw:
+                tx = raw_bytes(raw)
+                txid = txscript.txid_display(tx)
+                if txid in known_txids:
+                    continue
+                pending[txid] = tx
+                parsed = txscript.parse_tx(tx)
+                for index, vout in enumerate(parsed["vout"]):
+                    pending_outputs[(txscript.txid_internal(tx), index)] = [
+                        (vout["value"], vout["script"])
+                    ]
+
+            pending_time = int(time.time())
+            for txid, tx in pending.items():
+                parsed = txscript.parse_tx(tx)
+                input_outputs = []
+                for vin in parsed["vin"]:
+                    input_outputs.extend(
+                        pending_outputs.get(
+                            (vin["prev"], vin["idx"]),
+                            unspent.get((vin["prev"], vin["idx"]), []),
+                        )
+                    )
+                outputs = [(vout["value"], vout["script"])
+                           for vout in parsed["vout"]]
+                wallet_inputs = [item for item in input_outputs
+                                 if item[1] in wanted]
+                wallet_outputs = [item for item in outputs
+                                  if item[1] in wanted]
+                if not wallet_inputs and not wallet_outputs:
+                    continue
+                outgoing = bool(wallet_inputs)
+                visible_outputs = [
+                    item for item in outputs if item[1] not in wanted
+                ] if outgoing else wallet_outputs
+                visible_inputs = wallet_inputs if outgoing else [
+                    item for item in input_outputs if item[1] not in wanted
+                ]
+                destinations = list(dict.fromkeys(
+                    display_script(script) for _amount, script in visible_outputs
+                ))
+                sources = list(dict.fromkeys(
+                    wanted[script] if script in wanted else display_script(script)
+                    for _amount, script in visible_inputs
+                ))
+                total_inputs = sum(item[0] for item in input_outputs)
+                total_outputs = sum(item[0] for item in outputs)
+                history_rows.append({
+                    "tx_id": txid,
+                    "type": "transfer" if outgoing else "receive",
+                    "value": sum(item[0] for item in visible_outputs),
+                    "fee": max(0, total_inputs - total_outputs)
+                           if input_outputs else 0,
+                    "from": ", ".join(sources),
+                    "to": ", ".join(destinations),
+                    "height": None,
+                    "timestamp": pending_time,
+                    "confirmations": 0,
+                    "status": "unconfirmed",
+                    "_order": 0,
+                })
+        except (KeyError, TypeError, ValueError) as exc:
+            self._wallet_history_state = None
+            return {
+                "complete": False,
+                "transactions": [],
+                "error": f"could not read validated transaction history: {exc}",
+            }
+
+        history_rows.sort(key=lambda row: (
+            row["height"] is None,
+            row["height"] if row["height"] is not None else tip_height + 1,
+            row["_order"],
+        ), reverse=True)
+        for row in history_rows:
+            row.pop("_order", None)
+        result = {"complete": True, "transactions": history_rows}
+        with self.lock:
+            self._wallet_history_cache = (cache_key, result)
+        return result
 
     def getutxos(self, lock_hex):
         """Return validated confirmed outputs for one exact script lock."""
@@ -880,10 +1422,104 @@ class ChainStore:
             raise RuntimeError("BTC bridge not available on this node")
         return self.btc_bridge.mark_claimed(swap_id, chain, claim_txid, secret_preimage_hex)
 
+    def _find_confirmed_transaction(self, txid):
+        import txscript
+
+        wanted = txid.lower()
+        with self.lock:
+            for height, header in self.by_height.items():
+                record = self._load_block_record(header)
+                for encoded_tx in record.get("txs", []):
+                    try:
+                        raw_tx = (
+                            bytes.fromhex(encoded_tx)
+                            if isinstance(encoded_tx, str) else bytes(encoded_tx)
+                        )
+                    except (TypeError, ValueError):
+                        continue
+                    if txscript.txid_display(raw_tx) == wanted:
+                        return raw_tx, height
+        return None, None
+
+    def _verify_excal_refund(self, swap_id, refund_txid):
+        import txscript
+
+        if not self.utxo_complete:
+            raise RuntimeError(
+                f"Cannot verify EXCAL refund: validated UTXO state unavailable "
+                f"({self.utxo_error})"
+            )
+        if (not isinstance(refund_txid, str) or len(refund_txid) != 64
+                or any(char not in "0123456789abcdefABCDEF"
+                       for char in refund_txid)):
+            raise ValueError("EXCAL refund transaction ID must be 64 hex characters")
+
+        protocol = self.btc_bridge.protocol
+        swap = protocol._swaps.get(swap_id)
+        if not swap or not swap.excal_htlc:
+            raise ValueError("Swap has no recorded EXCAL HTLC")
+        htlc = swap.excal_htlc
+        try:
+            funding_txid = htlc.funding_txid
+            funding_vout = htlc.funding_vout
+            expected_secret_hash = swap.secret_hash
+            if (len(funding_txid) != 64
+                    or any(char not in "0123456789abcdefABCDEF"
+                           for char in funding_txid)
+                    or not isinstance(funding_vout, int)
+                    or isinstance(funding_vout, bool)
+                    or funding_vout < 0):
+                raise ValueError
+        except (AttributeError, TypeError, ValueError) as exc:
+            raise ValueError("Swap has invalid EXCAL HTLC funding data") from exc
+
+        funding_raw, funding_height = self._find_confirmed_transaction(funding_txid)
+        if funding_raw is None:
+            raise RuntimeError("Recorded EXCAL HTLC funding transaction is not confirmed")
+        refund_raw, refund_height = self._find_confirmed_transaction(refund_txid)
+        if refund_raw is None:
+            raise RuntimeError("EXCAL refund transaction is not confirmed on this chain")
+
+        try:
+            funding = txscript.parse_tx(funding_raw)
+            refund = txscript.parse_tx(refund_raw)
+            if funding_vout >= len(funding["vout"]):
+                raise ValueError("recorded HTLC funding output does not exist")
+            output = funding["vout"][funding_vout]
+            matching_inputs = [
+                txin for txin in refund["vin"]
+                if (txin["prev"] == bytes.fromhex(funding_txid)[::-1]
+                    and txin["idx"] == funding_vout)
+            ]
+            if len(matching_inputs) != 1:
+                raise ValueError(
+                    "EXCAL refund does not spend the recorded HTLC output"
+                )
+
+            script_sig = matching_inputs[0]["script"]
+            if (len(script_sig) != 201
+                    or script_sig[0] != txscript.HTLC_REFUND
+                    or script_sig[98] != txscript.SIGHASH_ALL):
+                raise ValueError("EXCAL spend does not use the HTLC refund path")
+            descriptor = script_sig[99:201]
+            details = txscript.parse_htlc_descriptor(descriptor)
+            if (script_sig[1:34] != details["refund_pubkey"]
+                    or details["secret_hash"] != expected_secret_hash):
+                raise ValueError("EXCAL refund does not match the recorded swap")
+            if (output["script"] != txscript.lock_htlc_for_descriptor(descriptor)
+                    or output["value"] != htlc.funding_amount):
+                raise ValueError("Recorded funding output does not match the swap HTLC")
+            if (details["timeout"] <= funding_height
+                    or refund_height < details["timeout"]):
+                raise ValueError("EXCAL HTLC refund timeout has not been reached")
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError(f"Invalid confirmed EXCAL refund: {exc}") from exc
+
     def refund_atomic_swap(self, swap_id, chain, refund_txid):
         if not self.btc_bridge:
             raise RuntimeError("BTC bridge not available on this node")
         if chain.lower() == "excal":
+            self._verify_excal_refund(swap_id, refund_txid)
             swap = self.btc_bridge.protocol.refund_excal(swap_id, refund_txid)
         elif chain.lower() == "btc":
             swap = self.btc_bridge.protocol.refund_btc(swap_id, refund_txid)
@@ -926,8 +1562,12 @@ class ForkRPCHandler(http.server.BaseHTTPRequestHandler):
         error = None
 
         try:
+            if method == "getstartupstatus":
+                result = _get_startup_progress()
+            elif self.store is None:
+                error = "node is still starting"
             # Core methods
-            if method == "getblockcount":
+            elif method == "getblockcount":
                 result = self.store.getblockcount()
             elif method == "getbestblockhash":
                 result = self.store.getbestblockhash()
@@ -969,6 +1609,11 @@ class ForkRPCHandler(http.server.BaseHTTPRequestHandler):
                     error = "expected an array of wallet addresses"
                 else:
                     result = self.store.getwalletutxos(params[0])
+            elif method == "getwallethistory":
+                if not params or not isinstance(params[0], list):
+                    error = "expected an array of wallet addresses"
+                else:
+                    result = self.store.getwallethistory(params[0])
             elif method == "getutxos":
                 if not params or not isinstance(params[0], str):
                     error = "expected a script lock hex string"
@@ -1316,6 +1961,13 @@ class ThreadedHTTPServer(http.server.ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
 
+    def __init__(self, *args, **kwargs):
+        self.serving_event = threading.Event()
+        super().__init__(*args, **kwargs)
+
+    def service_actions(self):
+        self.serving_event.set()
+
 
 def _load_p2p_settings():
     config_path = os.environ.get("EXCAL_CONFIG_FILE")
@@ -1410,49 +2062,116 @@ def _update_prometheus_metrics(metrics, store, p2p, last_height):
 
 
 def main():
+    _begin_startup()
     if not os.path.exists(CHAIN_FILE):
+        _fail_startup()
         print(f"ERROR: chain file not found: {CHAIN_FILE}", file=sys.stderr)
         sys.exit(1)
 
-    store = ChainStore(CHAIN_FILE)
-    ForkRPCHandler.store = store
-    p2p_layer, p2p_host, p2p_port, seed_peers, advertise_host, allow_private = _load_p2p_settings()
-    p2p_layer.setup_logging()
-    p2p = p2p_layer.P2PNode(
-        store,
-        seed_peers=seed_peers,
-        listen_host=p2p_host,
-        listen_port=p2p_port,
-        advertise_host=advertise_host,
-        allow_private_peers=allow_private,
-    )
-
-    from sphinx_os.prometheus_metrics import (
-        PROMETHEUS_AVAILABLE,
-        get_metrics,
-        start_http_server,
-    )
-
-    if not PROMETHEUS_AVAILABLE:
-        p2p.stop()
-        raise RuntimeError(
-            "prometheus_client is required for the production node; "
-            "install it with the Linux deployment installer"
-        )
-    metrics = get_metrics()
-    metrics.node_info.labels(
-        version="2.0.0", network="excal-fork", sword=str(gf.SWORD)
-    ).info({"status": "running"})
-    metrics_host = os.environ.get("EXCAL_PROMETHEUS_HOST", "127.0.0.1")
-    metrics_port = int(os.environ.get("EXCAL_PROMETHEUS_PORT", "9438"))
-
     rpc_host = os.environ.get("FORK_RPC_HOST", "0.0.0.0")
+    ForkRPCHandler.store = None
+    ForkRPCHandler.p2p_node = None
     server = ThreadedHTTPServer((rpc_host, RPC_PORT), ForkRPCHandler)
+    server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+    server_thread.start()
 
-    last_height = store.getblockcount()
+    p2p = None
+    try:
+        if not server.serving_event.wait(timeout=5):
+            raise RuntimeError("RPC startup status listener did not start")
+        _set_startup_progress("loading_chain", 0, "Opening chain data")
+        store = ChainStore(CHAIN_FILE)
+        _set_startup_progress("starting_services", 99,
+                              "Starting peer and metrics services")
+
+        p2p_layer, p2p_host, p2p_port, seed_peers, advertise_host, allow_private = _load_p2p_settings()
+        p2p_layer.setup_logging()
+        p2p = p2p_layer.P2PNode(
+            store,
+            seed_peers=seed_peers,
+            listen_host=p2p_host,
+            listen_port=p2p_port,
+            advertise_host=advertise_host,
+            allow_private=allow_private,
+        )
+
+        from sphinx_os.prometheus_metrics import (
+            PROMETHEUS_AVAILABLE,
+            get_metrics,
+            start_http_server,
+        )
+
+        if not PROMETHEUS_AVAILABLE:
+            raise RuntimeError(
+                "prometheus_client is required for the production node; "
+                "install it with the Linux deployment installer"
+            )
+        metrics = get_metrics()
+        metrics.node_info.labels(
+            version="2.0.0", network="excal-fork", sword=str(gf.SWORD)
+        ).info({"status": "running"})
+        metrics_host = os.environ.get("EXCAL_PROMETHEUS_HOST", "127.0.0.1")
+        metrics_port = int(os.environ.get("EXCAL_PROMETHEUS_PORT", "9438"))
+        last_height = store.getblockcount()
+    except BaseException:
+        _fail_startup()
+        if p2p is not None:
+            p2p.stop()
+        if server.serving_event.is_set():
+            server.shutdown()
+        server.server_close()
+        server_thread.join(timeout=2)
+        raise
+
+    bootstrap_client = None
     try:
         p2p.start()
+        ForkRPCHandler.store = store
         ForkRPCHandler.p2p_node = p2p
+        try:
+            from sphinx_os.nexus import BootstrapClient
+            import socket
+
+            local_host = "127.0.0.1"
+            try:
+                probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                probe.connect(("8.8.8.8", 80))
+                local_host = probe.getsockname()[0]
+                probe.close()
+            except OSError:
+                pass
+
+            bootstrap_client = BootstrapClient(
+                server_url=os.environ.get(
+                    "FORK_BOOTSTRAP_URL", "http://127.0.0.1:9435"
+                ),
+                host=local_host,
+                port=p2p.listen_port,
+            )
+
+            def discover_peers():
+                bootstrap_client.register()
+                local_peers = bootstrap_client.discover_peers(limit=8)
+                central_peers = bootstrap_client.discover_central_peers(limit=8)
+                for host, port in local_peers:
+                    if (host, int(port)) != (local_host, p2p.listen_port):
+                        p2p.add_peer(host, port, allow_private=True)
+                for host, port in central_peers:
+                    p2p.add_peer(host, port)
+                bootstrap_client.broadcast_multicast()
+                bootstrap_client.start_multicast_listener(
+                    lambda node_id, host, port, services:
+                    p2p.add_peer(host, port, allow_private=True)
+                )
+
+            threading.Thread(
+                target=discover_peers,
+                daemon=True,
+                name="fork-node-peer-discovery",
+            ).start()
+        except (ImportError, OSError, RuntimeError) as exc:
+            logger.warning("P2P bootstrap discovery unavailable: %s", exc)
+
         start_http_server(metrics_port, metrics_host)
         print(
             f"Prometheus metrics listening on {metrics_host}:{metrics_port}/metrics",
@@ -1479,12 +2198,20 @@ def main():
         threading.Thread(
             target=update_metrics, daemon=True, name="prometheus-metrics"
         ).start()
-        server.serve_forever()
+        _finish_startup()
+        server_thread.join()
     except KeyboardInterrupt:
         print("\nShutting down...", flush=True)
+    except BaseException:
+        _fail_startup()
+        raise
     finally:
+        if bootstrap_client:
+            bootstrap_client.unregister()
         p2p.stop()
+        server.shutdown()
         server.server_close()
+        server_thread.join(timeout=2)
 
 
 if __name__ == "__main__":

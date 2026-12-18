@@ -64,7 +64,7 @@ ignore = ["E501", "B905", "E402"]
 known-first-party = ["sphinx_os", "genesis_fork", "chainstate", "txscript", "mempool", "utxodb", "secp256k1", "caduceus", "wallet_crypto", "p2p", "p2p_layer", "p2p_transports", "node_rpc", "fork_node", "fork_child", "stratum_fork", "stratum_miner", "fork_sniper", "excal_wallet", "genealogy_verify", "auxlib", "lightledger", "file_locks", "spent_leaf_registry", "payment_watcher", "inventory_board", "living_ledger", "skynet_beacon", "skynet_client", "skynet_autonomous_node", "skynet_scalar_wave", "quantum_p2p_glue", "holo_wallet", "knot_wallet", "caduceus_store", "frostgate_cli", "txpq", "trifold_lockbox", "wallet_transactions"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "test_*.py"]
+testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]

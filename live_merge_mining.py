@@ -14,15 +14,16 @@ Architecture:
     Mining loop: for each job from the pool:
       1. Decode job (prevhash, coinbase, merkle, version, bits, ntime)
       2. Build Excalibur child block on current fork tip
-      3. Build AuxPoW parent template committing to child
-      4. Mine nonces checking BOTH targets:
+      3. Put its AuxPoW commitment in the pool's extranonce2 (44 bytes min)
+      4. Build the parent header from that exact Stratum job
+      5. Mine nonces checking BOTH targets:
          - Bitcoin target (pool job bits) → pool share/block
          - Excalibur target (child bits) → child block via AuxPoW
-      5. Submit shares to pool on Bitcoin hits
-      6. Submit AuxPoW blocks to fork node on child hits
+      6. Submit shares to pool on Bitcoin hits
+      7. Submit AuxPoW blocks to fork node on child hits
 
-Scalar wave φ(t) = Σ cos(γₖ·t)/γₖ guides nonce selection by scoring
-candidates at the Riemann zero spectrum positions.
+The scalar-wave analysis is informational only; it does not select or
+accelerate nonce candidates. Bitcoin proof-of-work remains SHA-256d search.
 
 Usage:
     # Connect to solo.cat
@@ -56,6 +57,7 @@ import sys
 import time
 import signal
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import urlsplit
 
 # ---------------------------------------------------------------------------
 # Path setup
@@ -135,12 +137,24 @@ def sha256d(data: bytes) -> bytes:
     return hashlib.sha256(hashlib.sha256(data).digest()).digest()
 
 
+def sha256d_from_midstate(midstate, header_tail: bytes) -> bytes:
+    """Hash the rest of an 80-byte Bitcoin header from its first-block state."""
+    first_hash = midstate.copy()
+    first_hash.update(header_tail)
+    return sha256(first_hash.digest())
+
+
 def bits_to_target(bits: int) -> int:
     exp = bits >> 24
     mant = bits & 0xFFFFFF
     if exp <= 3:
         return mant >> (8 * (3 - exp))
     return mant << (8 * (exp - 3))
+
+
+def hash_meets_target(hash_digest: bytes, target: int) -> bool:
+    """Check a Bitcoin SHA-256d digest against a little-endian uint256 target."""
+    return int.from_bytes(hash_digest, "little") <= target
 
 
 def target_to_bits(target: int) -> int:
@@ -173,6 +187,80 @@ def header_hash(header: bytes) -> int:
 
 def txid(raw: bytes) -> bytes:
     return sha256d(raw)
+
+
+def _read_compact_size(raw: bytes, offset: int) -> Tuple[int, int]:
+    if offset >= len(raw):
+        raise ValueError("truncated transaction compact size")
+    marker = raw[offset]
+    offset += 1
+    if marker < 0xFD:
+        return marker, offset
+    width = {0xFD: 2, 0xFE: 4, 0xFF: 8}[marker]
+    end = offset + width
+    if end > len(raw):
+        raise ValueError("truncated transaction compact size")
+    value = int.from_bytes(raw[offset:end], "little")
+    minimum = {2: 0xFD, 4: 0x10000, 8: 0x100000000}[width]
+    if value < minimum:
+        raise ValueError("non-canonical transaction compact size")
+    return value, end
+
+
+def _coinbase_script_sig_and_txid(raw: bytes) -> Tuple[bytes, bytes]:
+    """Return a coinbase's scriptSig and txid, excluding optional witness data."""
+    if len(raw) < 10:
+        raise ValueError("truncated coinbase transaction")
+
+    offset = 4
+    has_witness = raw[offset:offset + 1] == b"\x00"
+    if has_witness:
+        if offset + 1 >= len(raw) or raw[offset + 1] != 1:
+            raise ValueError("unsupported coinbase witness marker or flag")
+        offset += 2
+
+    input_count, offset = _read_compact_size(raw, offset)
+    if input_count != 1:
+        raise ValueError("coinbase transaction must have exactly one input")
+    if offset + 36 > len(raw):
+        raise ValueError("truncated coinbase input outpoint")
+    if raw[offset:offset + 36] != bytes(32) + b"\xff" * 4:
+        raise ValueError("coinbase input must use the null outpoint")
+    offset += 36
+
+    script_size, offset = _read_compact_size(raw, offset)
+    script_end = offset + script_size
+    if script_end + 4 > len(raw):
+        raise ValueError("truncated coinbase input script")
+    script_sig = raw[offset:script_end]
+    offset = script_end + 4  # sequence
+
+    output_count, offset = _read_compact_size(raw, offset)
+    for _ in range(output_count):
+        if offset + 8 > len(raw):
+            raise ValueError("truncated coinbase output value")
+        offset += 8
+        script_size, offset = _read_compact_size(raw, offset)
+        offset += script_size
+        if offset > len(raw):
+            raise ValueError("truncated coinbase output script")
+    base_end = offset
+
+    if has_witness:
+        item_count, offset = _read_compact_size(raw, offset)
+        for _ in range(item_count):
+            item_size, offset = _read_compact_size(raw, offset)
+            offset += item_size
+            if offset > len(raw):
+                raise ValueError("truncated coinbase witness item")
+
+    if offset + 4 != len(raw):
+        raise ValueError("malformed coinbase locktime or trailing data")
+    if has_witness:
+        stripped = raw[:4] + raw[6:base_end] + raw[offset:]
+    else:
+        stripped = raw
+    return script_sig, txid(stripped)
 
 
 def _push(d):
@@ -264,14 +352,20 @@ class AuxPowBuilder:
     def __init__(self, payout_script=None):
         self.payout_script = payout_script or DEFAULT_PAYOUT_SCRIPT
 
-    def build_child_block(self, fork_rpc, nonce=0, bits_override=None):
+    def build_child_block(
+        self, fork_rpc, nonce=0, bits_override=None, allow_simulated_tip=False
+    ):
         """Build an Excalibur child block on the current fork tip."""
         try:
             tip_hash = fork_rpc.get_best_block_hash()
             tip_block = fork_rpc.get_block(tip_hash)
         except Exception as e:
+            if not allow_simulated_tip:
+                raise RuntimeError(
+                    "Live merge mining requires a reachable fork node"
+                ) from e
             print(f"  [!] Cannot reach fork node: {e}")
-            print(f"  [!] Using simulated tip for dry-run mode")
+            print("  [!] Using simulated tip because simulation was explicitly enabled")
             # Simulated tip for dry-run
             tip_block = {
                 "height": 0,
@@ -422,26 +516,52 @@ class BitcoinTipFetcher:
 # ---------------------------------------------------------------------------
 
 class SoloStratumClient:
-    """Stratum client for solo mining pools with merge mining support."""
+    """Stratum client requiring a 44-byte extranonce2 for AuxPoW commitments."""
 
-    def __init__(self, pool_url, wallet_address, worker="AetherionEXCAL"):
+    MAX_RUN_DURATION_SECONDS = 86400
+
+    def __init__(self, pool_url, wallet_address, worker="AetherionEXCAL",
+                 run_duration=None, btc_only=False):
+        if run_duration is None:
+            run_duration = self.MAX_RUN_DURATION_SECONDS
+        if (
+            isinstance(run_duration, bool)
+            or not isinstance(run_duration, (int, float))
+            or not math.isfinite(run_duration)
+            or not 0 < run_duration <= self.MAX_RUN_DURATION_SECONDS
+        ):
+            raise ValueError("run_duration must be finite and between 0 and 86400 seconds")
+
         self.wallet = wallet_address
         self.worker = worker
+        self.run_duration = run_duration
+        self.btc_only = btc_only
+        self.deadline = None
 
-        # Parse URL
-        url = pool_url
-        if url.startswith("stratum+tcp://"):
-            url = url[len("stratum+tcp://"):]
-        elif url.startswith("stratum://"):
-            url = url[len("stratum://"):]
-
-        if ":" in url:
-            host, port_str = url.rsplit(":", 1)
-            self.host = host
-            self.port = int(port_str)
-        else:
-            self.host = url
-            self.port = 3333
+        if not isinstance(pool_url, str) or not pool_url.strip():
+            raise ValueError("pool_url must be a non-empty Stratum endpoint")
+        pool_url = pool_url.strip()
+        parsed = urlsplit(pool_url if "://" in pool_url else f"//{pool_url}")
+        if parsed.scheme and parsed.scheme not in {"stratum+tcp", "stratum"}:
+            raise ValueError(
+                "Pool URLs must use Stratum TCP (for example "
+                "stratum+tcp://stratum.ckpool.org:3333); HTTPS is a website, not a miner endpoint"
+            )
+        if (
+            not parsed.hostname
+            or parsed.path not in ("", "/")
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise ValueError("pool_url must contain only a Stratum host and optional port")
+        try:
+            port = parsed.port
+        except ValueError as exc:
+            raise ValueError("Stratum port must be an integer from 1 to 65535") from exc
+        if port == 0:
+            raise ValueError("Stratum port must be an integer from 1 to 65535")
+        self.host = parsed.hostname
+        self.port = port or 3333
 
         # Mining state
         self.current_job = None
@@ -477,8 +597,44 @@ class SoloStratumClient:
         ts = time.strftime("%H:%M:%S")
         print(f"[{ts}] {' '.join(str(a) for a in args)}", flush=True)
 
+    def _runtime_limit_reached(self):
+        if self.deadline is not None and time.monotonic() >= self.deadline:
+            self.running = False
+            return True
+        return False
+
     def _wordswap(self, b: bytes) -> bytes:
         return b"".join(b[i:i + 4][::-1] for i in range(0, len(b), 4))
+
+    def _subscribe_request(self):
+        return {
+            "id": 1,
+            "method": "mining.subscribe",
+            "params": ["AetherionEXCAL/1.0", ""],
+        }
+
+    def _authorize_request(self):
+        username = f"{self.wallet}.{self.worker}" if self.worker else self.wallet
+        return {
+            "id": 2,
+            "method": "mining.authorize",
+            "params": [username, "x"],
+        }
+
+    def _build_pool_coinbase(self, job, extranonce2):
+        return (
+            job["coinbase_1"]
+            + self.extranonce1
+            + extranonce2
+            + job["coinbase_2"]
+        )
+
+    def _reserve_nonce_range(self, job, count):
+        if "next_nonce" not in job:
+            job["next_nonce"] = int(time.time()) & 0xFFFFFFFF
+        start = job["next_nonce"]
+        job["next_nonce"] = (start + count) & 0xFFFFFFFF
+        return start
 
     def _decode_job(self, params: List[Any]) -> Optional[Dict]:
         """Decode a mining.notify job."""
@@ -510,8 +666,10 @@ class SoloStratumClient:
 
     def _build_merkle_root(self, coinbase_tx, branches):
         """Build merkle root from coinbase and branches."""
-        merkle = txid(coinbase_tx)
+        _, merkle = _coinbase_script_sig_and_txid(coinbase_tx)
         for branch in branches:
+            if len(branch) != 32:
+                raise ValueError("Stratum merkle branches must be 32 bytes")
             merkle = txid(merkle + branch)
         return merkle
 
@@ -525,6 +683,26 @@ class SoloStratumClient:
         """Receive a line from the pool."""
         line = await self.reader.readline()
         return line.decode().strip()
+
+    async def _await_response(self, expected_id):
+        """Wait for a specific request response without dropping notifications."""
+        while True:
+            message = json.loads(await self._receive())
+            if message.get("id") == expected_id:
+                await self._handle_response(message)
+                return message
+
+            method = message.get("method")
+            if method == "mining.extranonce.subscribe":
+                await self._send({
+                    "id": message.get("id"),
+                    "result": True,
+                    "error": None,
+                })
+            elif method:
+                await self._handle_notification(message)
+            else:
+                await self._handle_response(message)
 
     async def _handle_notification(self, msg):
         """Handle pool notifications (jobs, difficulty changes)."""
@@ -578,6 +756,8 @@ class SoloStratumClient:
         """Main connection and mining loop."""
         self.running = True
         self.start_time = time.time()
+        if self.run_duration is not None:
+            self.deadline = time.monotonic() + self.run_duration
 
         self.log(f"Connecting to {self.host}:{self.port}...")
 
@@ -601,36 +781,21 @@ class SoloStratumClient:
 
         # Step 1: Subscribe
         self.log("Subscribing...")
-        await self._send({"id": 1, "method": "mining.subscribe",
-                          "params": [["AetherionEXCAL/1.0", ""]], })
+        await self._send(self._subscribe_request())
 
-        # Step 2: Read response (may be multiple lines)
-        response = await self._receive()
-        self.log(f"Subscribe response: {response[:100]}")
-        resp = json.loads(response)
-        await self._handle_response(resp)
-
-        # Some pools send extranonce.subscribe request
-        try:
-            extra = await asyncio.wait_for(self._receive(), timeout=2)
-            extra_resp = json.loads(extra)
-            if extra_resp.get("method") == "mining.extranonce.subscribe":
-                await self._send({"id": extra_resp.get("id"), "result": True, "error": None})
-        except asyncio.TimeoutError:
-            pass
+        # Step 2: Wait for subscribe while preserving any early notifications.
+        resp = await self._await_response(1)
+        self.log(f"Subscribe response: {json.dumps(resp)[:100]}")
 
         # Step 3: Authorize — use wallet address as worker name for solo pools
         self.log("Authorizing...")
-        await self._send({
-            "id": 2,
-            "method": "mining.authorize",
-            "params": [self.wallet, "x"]
-        })
+        await self._send(self._authorize_request())
 
-        response = await self._receive()
-        self.log(f"Authorize response: {response[:100]}")
-        resp = json.loads(response)
-        await self._handle_response(resp)
+        resp = await self._await_response(2)
+        self.log(f"Authorize response: {json.dumps(resp)[:100]}")
+        if not resp.get("result"):
+            self.running = False
+            return
 
         self.log(f"Wallet: {self.wallet}")
         self.log(f"Worker: {self.worker}")
@@ -676,6 +841,8 @@ class SoloStratumClient:
         # Step 5: Mining loop
         async def mining_loop():
             while self.running:
+                if self._runtime_limit_reached():
+                    break
                 if self.current_job is None:
                     await asyncio.sleep(0.5)
                     continue
@@ -698,75 +865,98 @@ class SoloStratumClient:
                 except Exception:
                     pass
 
+    def _build_merge_template(self, job, btc_bits):
+        commitment_size = len(AUXPOW_MAGIC) + 32 + 8
+        extranonce2_size = self.extranonce2_size
+        if not isinstance(extranonce2_size, int) or extranonce2_size < commitment_size:
+            raise RuntimeError(
+                "Stratum pool extranonce2 must be at least 44 bytes to carry the "
+                "AuxPoW commitment; use --btc-only with pools that provide less"
+            )
+
+        child_blk, _, child_hash = self.aux_builder.build_child_block(self.fork_rpc)
+        child_target = bits_to_target(child_blk["bits"])
+        commitment = (
+            AUXPOW_MAGIC
+            + child_hash
+            + struct.pack("<II", 1, 0)
+        )
+        extranonce2 = commitment + bytes(extranonce2_size - commitment_size)
+        parent_coinbase = self._build_pool_coinbase(job, extranonce2)
+        script_sig, _ = _coinbase_script_sig_and_txid(parent_coinbase)
+        if not 2 <= len(script_sig) <= 100:
+            raise RuntimeError(
+                "Pool coinbase scriptSig is outside Bitcoin's 2..100 byte range "
+                "after adding the AuxPoW commitment"
+            )
+        if commitment not in script_sig:
+            raise RuntimeError(
+                "Pool coinbase does not place the extranonce commitment in its scriptSig"
+            )
+
+        merkle = self._build_merkle_root(parent_coinbase, job["merkle_branches"])
+        if job["bits"] != btc_bits:
+            raise RuntimeError("Pool job bits changed while building the merge template")
+        parent_prefix = (
+            struct.pack("<I", job["version"])
+            + job["prev_hash"]
+            + merkle
+            + struct.pack("<II", job["ntime"], job["bits"])
+        )
+        if len(parent_prefix) != 76:
+            raise ValueError("Pool job did not produce a 76-byte parent header prefix")
+
+        return (
+            child_blk,
+            child_target,
+            parent_coinbase,
+            merkle,
+            parent_prefix,
+            extranonce2,
+        )
+
     async def _mine_job(self, job):
-        """Mine a single job with merge mining support."""
+        """Mine a single pool job, optionally checking the Excalibur chain too."""
         btc_target = job["target"]
         btc_bits = job["bits"]
 
-        # Use cached Bitcoin tip for AuxPoW parent construction (non-blocking)
-        if self.btc_tip_cache is None:
-            try:
-                self.btc_tip_cache = self.btc_tip_fetcher.get_tip()
-                self.log(f"BTC tip cached: height {self.btc_tip_cache['height']}")
-            except Exception as e:
-                self.log(f"Cannot fetch BTC tip: {e}, using job prev_hash")
-                self.btc_tip_cache = None
-
-        if self.btc_tip_cache:
-            btc_prev_hash = bytes.fromhex(self.btc_tip_cache["hash"])
-            btc_height = self.btc_tip_cache["height"]
-            btc_bits_real = self.btc_tip_cache["bits"]
+        if self.btc_only:
+            child_blk = parent_coinbase = parent_prefix = None
+            child_target = 0
+            en2_submit = b"\x00" * self.extranonce2_size
+            coinbase = self._build_pool_coinbase(job, en2_submit)
+            merkle = self._build_merkle_root(coinbase, job["merkle_branches"])
+            header_prefix = (
+                struct.pack("<I", job["version"])
+                + job["prev_hash"]
+                + merkle
+                + struct.pack("<II", job["ntime"], job["bits"])
+            )
         else:
-            btc_prev_hash = job["prev_hash"]
-            btc_height = 0
-            btc_bits_real = btc_bits
+            try:
+                (
+                    child_blk,
+                    child_target,
+                    parent_coinbase,
+                    merkle,
+                    header_prefix,
+                    en2_submit,
+                ) = (
+                    self._build_merge_template(job, btc_bits)
+                )
+            except Exception as e:
+                self.log(
+                    "Cannot build a live merge template; stopping instead of mining "
+                    f"with a simulated or incomplete child tip: {e}"
+                )
+                self.running = False
+                return
 
-        # Build Excalibur child block
-        try:
-            child_blk, child_header, child_hash = self.aux_builder.build_child_block(
-                self.fork_rpc
-            )
-            child_target = bits_to_target(child_blk["bits"])
-        except Exception as e:
-            self.log(f"Cannot build child block: {e}")
-            child_hash = b"\x00" * 32
-            child_target = MAX_TARGET
-
-        # Build AuxPoW parent template
-        try:
-            parent_cb, parent_prefix = self.aux_builder.build_parent_template(
-                child_hash, btc_prev_hash, btc_height, btc_bits_real,
-                job["ntime"]
-            )
-        except Exception as e:
-            self.log(f"Cannot build parent template: {e}")
-            parent_prefix = None
-
-        # Mine nonces: vary header nonce with fixed merkle root
-        # The pool embeds extranonce1 in coinbase_1, so we only add extranonce2
-        en2_size = self.extranonce2_size
-
-        # Build coinbase: coinbase_1 (contains en1) + en2 (zeros) + coinbase_2
-        en2_fixed = b"\x00" * en2_size
-        coinbase = job["coinbase_1"] + en2_fixed + job["coinbase_2"]
-
-        # Build merkle root (fixed for this job)
-        merkle = self._build_merkle_root(coinbase, job["merkle_branches"])
-
-        # Build header prefix (76 bytes, without nonce)
-        header_prefix = (struct.pack("<I", job["version"])
-                         + job["prev_hash"]
-                         + merkle
-                         + struct.pack("<II", job["ntime"], job["bits"]))
-
-        assert len(header_prefix) == 76
-
-        # The extranonce2 we'll submit with shares (matches the zeros in coinbase)
-        en2_submit = b"\x00" * en2_size
-
-        # Scalar wave-guided nonce mining
+        # Sequential nonce search; the scalar-wave analysis does not filter candidates.
         batch_size = 10000
-        start_nonce = int(time.time()) & 0xFFFFFFFF
+        header_midstate = hashlib.sha256(header_prefix[:64])
+        header_tail = bytearray(header_prefix[64:] + b"\x00" * 4)
+        last_report_time = time.monotonic()
 
         # Debug: log share target
         self.log(f"Share target: 0x{self.share_target:064x} (diff={self.difficulty})")
@@ -777,24 +967,25 @@ class SoloStratumClient:
         for batch in range(100):  # 100 batches = 1M nonces per job
             if not self.running or self.current_job != job:
                 break
+            if self._runtime_limit_reached():
+                break
 
-            base_nonce = (start_nonce + batch * batch_size) & 0xFFFFFFFF
+            base_nonce = self._reserve_nonce_range(job, batch_size)
 
             for i in range(batch_size):
                 nonce = (base_nonce + i) & 0xFFFFFFFF
 
-                # Check Bitcoin target
-                header = header_prefix + struct.pack("<I", nonce)
-                hash_val = sha256d(header)
-                hash_int = int.from_bytes(hash_val, "big")
+                struct.pack_into("<I", header_tail, 12, nonce)
+                hash_val = sha256d_from_midstate(header_midstate, header_tail)
+                btc_hash_int = int.from_bytes(hash_val, "little")
 
                 self.hashes += 1
 
-                if hash_int < min_hash:
-                    min_hash = hash_int
+                if btc_hash_int < min_hash:
+                    min_hash = btc_hash_int
 
-                is_share = hash_int <= self.share_target
-                is_block = hash_int <= btc_target
+                is_share = btc_hash_int <= self.share_target
+                is_block = btc_hash_int <= btc_target
 
                 if is_share:
                     # Yield to event loop so receive_loop can process responses
@@ -822,17 +1013,19 @@ class SoloStratumClient:
                         self.log(f"   Hash: {hash_val.hex()}")
 
                 # Check Excalibur child target (merge mining)
-                if parent_prefix and hash_int <= child_target:
+                if parent_coinbase is not None and child_blk is not None:
+                    hash_int = int.from_bytes(hash_val, "big")
+                else:
+                    hash_int = None
+
+                if hash_int is not None and hash_int <= child_target:
                     self.child_hits += 1
-                    parent_header = parent_prefix + struct.pack("<I", nonce)
+                    parent_header = header_prefix + struct.pack("<I", nonce)
 
                     # Build AuxPoW block for submission
                     auxpow = self.aux_builder.build_auxpow(
-                        parent_header, parent_cb, [], 0
+                        parent_header, parent_coinbase, job["merkle_branches"], 0
                     )
-
-                    # Update child block nonce
-                    child_blk["nonce"] = nonce
 
                     # Try to submit to fork node
                     try:
@@ -854,14 +1047,16 @@ class SoloStratumClient:
                     except Exception as e:
                         self.log(f"  [!] Fork submit failed: {e}")
 
-            # Report hashrate every batch
-            elapsed = time.time() - self.start_time
-            if elapsed > 0:
-                hr = self.hashes / elapsed
-                self.log(f"Hashrate: {hr/1000:.1f} KH/s | "
-                         f"Shares: {self.shares_accepted}/{self.shares_submitted} | "
-                         f"Child hits: {self.child_hits} | "
-                         f"Min hash: 0x{min_hash:064x}")
+            report_time = time.monotonic()
+            if report_time - last_report_time >= 30:
+                elapsed = time.time() - self.start_time
+                if elapsed > 0:
+                    hr = self.hashes / elapsed
+                    self.log(f"Hashrate: {hr/1000:.1f} KH/s | "
+                             f"Shares: {self.shares_accepted}/{self.shares_submitted} | "
+                             f"Child hits: {self.child_hits} | "
+                             f"Min hash: 0x{min_hash:064x}")
+                last_report_time = report_time
 
             await asyncio.sleep(0)  # Yield to event loop
 
@@ -909,7 +1104,9 @@ def run_dry_run():
     aux_builder = AuxPowBuilder()
 
     try:
-        child_blk, child_header, child_hash = aux_builder.build_child_block(fork_rpc)
+        child_blk, child_header, child_hash = aux_builder.build_child_block(
+            fork_rpc, allow_simulated_tip=True
+        )
         print(f"  Height: {child_blk['height']}")
         print(f"  Bits:   0x{child_blk['bits']:08x}")
         print(f"  Nonce:  {child_blk['nonce']}")
@@ -958,15 +1155,16 @@ def run_dry_run():
     for nonce in range(100000):
         header = parent_prefix + struct.pack("<I", nonce)
         hash_val = sha256d(header)
-        hash_int = int.from_bytes(hash_val, "big")
+        btc_hash_int = int.from_bytes(hash_val, "little")
+        child_hash_int = int.from_bytes(hash_val, "big")
 
-        if hash_int <= child_target:
+        if child_hash_int <= child_target:
             print(f"  ✓ Child target hit at nonce 0x{nonce:08x}")
             print(f"    Hash: {hash_val.hex()}")
             found_child = True
             break
 
-        if hash_int <= btc_target:
+        if hash_meets_target(hash_val, btc_target):
             print(f"  🎉 BITCOIN TARGET HIT at nonce 0x{nonce:08x}")
             print(f"    Hash: {hash_val.hex()}")
             break
@@ -1140,8 +1338,7 @@ def run_tests():
     for nonce in range(100000):
         header = test_prefix + struct.pack("<I", nonce)
         hash_val = sha256d(header)
-        hash_int = int.from_bytes(hash_val, "big")
-        if hash_int <= test_target:
+        if hash_meets_target(hash_val, test_target):
             found = True
             found_nonce = nonce
             break
@@ -1163,18 +1360,25 @@ def main():
         description="Live Merge Mining on Solo Pools"
     )
     parser.add_argument("--pool", type=str,
-                        default="stratum+tcp://solo.cat:21496",
-                        help="Stratum pool URL (default: solo.cat:21496)")
+                        default="stratum+tcp://stratum.ckpool.org:3333",
+                        help="Stratum pool URL (default: stratum.ckpool.org:3333)")
     parser.add_argument("--wallet", type=str, default=None,
                         help="Bitcoin payout address")
     parser.add_argument("--worker", type=str, default="AetherionEXCAL",
                         help="Worker name (default: AetherionEXCAL)")
+    parser.add_argument("--duration-seconds", type=float, default=None,
+                        help="Stop after this many seconds (default: 24 hours; maximum: 24 hours)")
+    parser.add_argument("--btc-only", action="store_true",
+                        help="Mine Bitcoin pool jobs without Excalibur merge work")
     parser.add_argument("--test", action="store_true",
                         help="Run test suite")
     parser.add_argument("--dry-run", action="store_true",
                         help="Build AuxPoW without connecting")
 
     args = parser.parse_args()
+
+    if args.duration_seconds is not None and args.duration_seconds > SoloStratumClient.MAX_RUN_DURATION_SECONDS:
+        parser.error("--duration-seconds cannot exceed 86400 (24 hours)")
 
     if args.test:
         success = run_tests()
@@ -1192,7 +1396,13 @@ def main():
         print("[!] Example: --wallet 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa")
         sys.exit(1)
 
-    client = SoloStratumClient(args.pool, wallet, args.worker)
+    client = SoloStratumClient(
+        args.pool,
+        wallet,
+        args.worker,
+        run_duration=args.duration_seconds,
+        btc_only=args.btc_only,
+    )
 
     def signal_handler(sig, frame):
         print("\n[!] Interrupt signal received. Stopping...")
@@ -1202,16 +1412,29 @@ def main():
     signal.signal(signal.SIGTERM, signal_handler)
 
     print("\n" + "=" * 70)
-    print("LIVE MERGE MINING — AetherionEXCAL")
+    print("LIVE BITCOIN SOLO MINING" if args.btc_only else "LIVE MERGE MINING — AetherionEXCAL")
     print("=" * 70)
     print(f"  Pool:    {args.pool}")
     print(f"  Wallet:  {wallet}")
     print(f"  Worker:  {args.worker}")
-    print(f"  Scalar:  φ(t) = Σ cos(γₖ·t)/γₖ ({len(RIEMANN_ZEROS)} zeros)")
-    print(f"  AuxPoW:  {AUXPOW_MAGIC.hex()} 'mm'")
+    if not args.btc_only:
+        print(f"  Scalar:  φ(t) = Σ cos(γₖ·t)/γₖ ({len(RIEMANN_ZEROS)} zeros)")
+        print(f"  AuxPoW:  {AUXPOW_MAGIC.hex()} 'mm'")
     print("=" * 70)
 
-    asyncio.run(client._connect_and_mine())
+    async def run_with_limit():
+        if client.run_duration is None:
+            await client._connect_and_mine()
+            return
+        try:
+            await asyncio.wait_for(
+                client._connect_and_mine(), timeout=client.run_duration
+            )
+        except asyncio.TimeoutError:
+            client.running = False
+            client.log("Configured mining runtime reached; stopping.")
+
+    asyncio.run(run_with_limit())
 
 
 if __name__ == "__main__":

@@ -203,7 +203,8 @@ def _mp_context():
 
 def mine_one_parallel(prev: dict, height: int, cs: ChainState, tag: bytes,
                       template: list, utxo_snap: dict, workers: int,
-                      miner_pubkey: bytes = None, extra_pushes: list = None):
+                      miner_pubkey: bytes = None, extra_pushes: list = None,
+                      spent_pairs: set = None):
     """mine_one, but the 2^32 nonce space is split across worker processes.
 
     Block construction, timestamps, difficulty and validation are identical
@@ -219,8 +220,10 @@ def mine_one_parallel(prev: dict, height: int, cs: ChainState, tag: bytes,
                          extra_pushes)
     assert check_coinbase_lineage(cb, bits)
     txs = [cb] + mem_txs
+    candidate_spent = set(spent_pairs) if spent_pairs is not None else None
     ok, reason, _ = validate_block_txs(txs, utxo_snap, height,
-                                       subsidy(height))
+                                       subsidy(height),
+                                       spent_pairs=candidate_spent)
     assert ok, f"template invalid pre-mine: {reason}"
     mr = merkle_root([txid(x) for x in txs])
     target = bits_to_target(bits)
@@ -274,7 +277,7 @@ def mine_one_parallel(prev: dict, height: int, cs: ChainState, tag: bytes,
 
 def mine_one(prev: dict, height: int, cs: ChainState, tag: bytes,
              template: list, utxo_snap: dict, miner_pubkey: bytes = None,
-             extra_pushes: list = None):
+             extra_pushes: list = None, spent_pairs: set = None):
     """Grind one block; roll ntime if the nonce space ever exhausts.
 
     template: list of (raw_tx, fee) mempool txs, already validated at
@@ -294,8 +297,10 @@ def mine_one(prev: dict, height: int, cs: ChainState, tag: bytes,
                          extra_pushes)
     assert check_coinbase_lineage(cb, bits)
     txs = [cb] + mem_txs
+    candidate_spent = set(spent_pairs) if spent_pairs is not None else None
     ok, reason, _ = validate_block_txs(txs, utxo_snap, height,
-                                       subsidy(height))
+                                       subsidy(height),
+                                       spent_pairs=candidate_spent)
     assert ok, f"template invalid pre-mine: {reason}"
     mr = merkle_root([txid(x) for x in txs])
     target = bits_to_target(bits)
@@ -512,6 +517,7 @@ def main():
             # snapshot for unlocked template validation during mining.
             # UtxoSet.copy() is cheap (shares the immutable snapshot).
             utxo_snap = cs.utxo.copy()
+            spent_snap = set(cs.spent_pqh_pairs)
         # Snapshot activation: at the activation height the coinbase must
         # push the snapshot hash (consensus-enforced in submit_block).
         commit = activation_commitment(h, cs.data_dir)
@@ -539,10 +545,11 @@ def main():
         if args.workers > 1:
             res = mine_one_parallel(prev, h, cs, tag, template, utxo_snap,
                                     args.workers, miner_pub,
-                                    extra_pushes=extra)
+                                    extra_pushes=extra,
+                                    spent_pairs=spent_snap)
         else:
             res = mine_one(prev, h, cs, tag, template, utxo_snap, miner_pub,
-                           extra_pushes=extra)
+                           extra_pushes=extra, spent_pairs=spent_snap)
         if res is None:
             break
         blk, dt, hashes, fees = res

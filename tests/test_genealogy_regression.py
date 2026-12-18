@@ -10,6 +10,8 @@ import os
 
 import pytest
 
+from genealogy_verify import LINEAGE_HEADER_VECTORS, lineage_vector_failures
+
 
 @pytest.fixture()
 def repo_root():
@@ -19,6 +21,14 @@ def repo_root():
 
 class TestGenealogyVerify:
     """Verify genealogy_verify.py runs without errors."""
+
+    def test_lineage_header_vectors_must_match(self):
+        assert lineage_vector_failures(LINEAGE_HEADER_VECTORS) == []
+
+        one_missing = dict(LINEAGE_HEADER_VECTORS)
+        del one_missing[25344]
+        failures = lineage_vector_failures(one_missing)
+        assert [height for height, _ in failures] == [25344]
 
     def test_genealogy_verify_runs(self, repo_root):
         """genealogy_verify.py should exit successfully."""

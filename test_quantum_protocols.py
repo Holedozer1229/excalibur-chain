@@ -22,6 +22,7 @@ import numpy as np
 
 from sphinx_os.nexus.quantum.e91 import (
     E91Handshake,
+    chsh_expectation,
     HADAMARD,
     CNOT,
     PAULI_X,
@@ -126,6 +127,27 @@ class TestBellPairGeneration(unittest.TestCase):
 class TestE91Handshake(unittest.TestCase):
     """Test the E91 quantum key distribution handshake."""
 
+    def test_exact_chsh_distinguishes_bell_and_product_states(self):
+        """Ideal Born-rule correlations violate CHSH only for this Bell state."""
+        bell_state = np.array([1, 0, 0, 1], dtype=np.complex128) / math.sqrt(2)
+        product_state = np.array([1, 0, 0, 0], dtype=np.complex128)
+
+        self.assertAlmostEqual(chsh_expectation(bell_state), 2 * math.sqrt(2), places=12)
+        product_chsh = chsh_expectation(product_state)
+        self.assertAlmostEqual(product_chsh, math.sqrt(2), places=12)
+        self.assertLess(abs(product_chsh), 2)
+
+    def test_exact_chsh_rejects_invalid_inputs(self):
+        """The analytical evaluator must reject malformed states and settings."""
+        normalized_state = np.array([1, 0, 0, 0], dtype=np.complex128)
+
+        with self.assertRaises(ValueError):
+            chsh_expectation(np.array([1, 0, 0, 0.5], dtype=np.complex128))
+        with self.assertRaises(ValueError):
+            chsh_expectation(normalized_state, alice_angles=(0.0,), bob_angles=(0.0, 1.0))
+        with self.assertRaises(ValueError):
+            chsh_expectation(normalized_state, alice_angles=(float("nan"), 1.0))
+
     def test_handshake_creates_key(self):
         """E91 handshake should produce a shared key."""
         handshake = E91Handshake(num_pairs=128, key_length=32, seed=42)
@@ -153,6 +175,13 @@ class TestE91Handshake(unittest.TestCase):
             self.assertIn(r, [0, 1])
         for r in handshake.bob_results:
             self.assertIn(r, [0, 1])
+
+    def test_measurement_uses_supplied_state(self):
+        """A computational-basis product state should remain deterministic."""
+        handshake = E91Handshake(seed=42)
+        product_state = np.array([1, 0, 0, 0], dtype=np.complex128)
+
+        self.assertEqual(handshake._measure_bell_pair(product_state, 0.0, 0.0), (0, 0))
 
     def test_basis_choices(self):
         """Basis choices should be 0 or 1."""

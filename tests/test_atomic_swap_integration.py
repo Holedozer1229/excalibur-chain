@@ -27,16 +27,25 @@ class TestAtomicSwapIntegration(unittest.TestCase):
 
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
+        os.environ["EXCAL_SWAP_DATA_DIR"] = self.temp_dir.name
         self.keystore_file = Path(self.temp_dir.name) / "test_keystore.json"
         
         # Initialize wallet backend with test keystore
         self.backend = WalletBackend(profile="default")
         self.backend.keystore_path = self.keystore_file
+        self.backend.btc_rpc_config_path = Path(self.temp_dir.name) / "bitcoin-node.json"
+        self.backend.btc_rpc_config = {
+            "network": "main",
+            "rpc_url": "http://127.0.0.1:8332",
+            "rpc_user": "",
+            "wallet": "",
+        }
         self.backend.create_wallet("TestPassword123!")
         self.backend.btc_bridge = BtcBridge(data_dir=self.temp_dir.name)
 
     def tearDown(self):
         self.backend.close()
+        os.environ.pop("EXCAL_SWAP_DATA_DIR", None)
         self.temp_dir.cleanup()
 
     def test_derived_bitcoin_address(self):
@@ -215,9 +224,9 @@ class TestAtomicSwapIntegration(unittest.TestCase):
         self.assertEqual(offer["excal_claim_address"], self.backend.get_address())
         self.assertEqual(offer["btc_timeout"], 850_288)
         self.assertEqual(offer["btc_claim_pubkey"], counterparty_pubkey)
-        private_hex = self.backend.keystore.get_private_key(self.backend.get_address())
+        btc_private = self.backend.get_btc_private_key()
         own_pubkey = secp256k1.compress(
-            secp256k1.priv_to_pub(int.from_bytes(bytes.fromhex(private_hex), "big"))
+            secp256k1.priv_to_pub(int.from_bytes(btc_private, "big"))
         ).hex()
         self.assertEqual(offer["btc_refund_pubkey"], own_pubkey)
         swap_id = offer["swap_id"]

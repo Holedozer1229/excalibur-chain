@@ -1,168 +1,202 @@
-"""BTC Mainnet Sender — Real Bitcoin transaction creation and broadcasting.
+"""Build and sign Bitcoin mainnet transactions through a local Core wallet.
 
-Creates, signs, and broadcasts real Bitcoin transactions on mainnet.
-Fetches UTXOs from mempool.space, builds signed transactions, and broadcasts.
+This module deliberately has no broadcast operation. Bitcoin Core selects
+inputs and builds a PSBT; its loaded wallet signs it after the outputs and fee
+have been checked. The finalized transaction is returned for explicit review.
 """
 
 import hashlib
-import struct
-import hmac
+import re
 from dataclasses import dataclass
-from typing import List, Optional, Tuple
+from decimal import Decimal, InvalidOperation
 
-import numpy as np
+from .btc_bridge import BitcoinCoreRPC
 
-
-@dataclass
-class UTXO:
-    """An unspent transaction output."""
-    txid: str
-    vout: int
-    value_sats: int
-    script_pubkey: str
+SATOSHIS_PER_BTC = 100_000_000
+MAX_MONEY_SATS = 21_000_000 * SATOSHIS_PER_BTC
 
 
-@dataclass
-class BTCTransaction:
-    """A Bitcoin transaction."""
-    txid: str
-    inputs: List[dict]
-    outputs: List[dict]
-    size: int
+@dataclass(frozen=True)
+class PreparedBitcoinTransaction:
+    psbt: str
+    psbt_sha256: str
+    address: str
+    amount_sats: int
     fee_sats: int
-    hex_data: str
+    recipient_script: str
+    outputs: tuple[tuple[str, int], ...]
+    network: str = "main"
+
+
+def _btc_value_to_sats(value):
+    try:
+        amount = Decimal(str(value))
+    except (InvalidOperation, ValueError, TypeError):
+        raise ValueError("Bitcoin amount must be a decimal BTC value") from None
+    if not amount.is_finite() or amount <= 0:
+        raise ValueError("Bitcoin amount must be positive and finite")
+    sats = amount * SATOSHIS_PER_BTC
+    if sats != sats.to_integral_value():
+        raise ValueError("Bitcoin amount must represent a whole satoshi")
+    sats = int(sats)
+    if sats > MAX_MONEY_SATS:
+        raise ValueError("Bitcoin amount exceeds the 21 million BTC supply")
+    return sats
+
+
+def _decoded_outputs(decoded):
+    tx = decoded.get("tx", decoded) if isinstance(decoded, dict) else None
+    raw_outputs = tx.get("vout") if isinstance(tx, dict) else None
+    if not isinstance(raw_outputs, list) or not raw_outputs:
+        raise RuntimeError("Bitcoin Core returned no transaction outputs")
+
+    outputs = []
+    for output in raw_outputs:
+        script = output.get("scriptPubKey", {}).get("hex")
+        if not isinstance(script, str) or not script or len(script) % 2:
+            raise RuntimeError("Bitcoin Core returned an invalid output script")
+        try:
+            bytes.fromhex(script)
+            value_sats = _btc_value_to_sats(output.get("value"))
+        except ValueError as exc:
+            raise RuntimeError(f"Bitcoin Core returned an invalid output: {exc}") from exc
+        outputs.append((script.lower(), value_sats))
+    return tuple(outputs)
+
+
+def _decoded_fee_sats(decoded):
+    if not isinstance(decoded, dict) or "fee" not in decoded:
+        raise RuntimeError("Bitcoin Core could not determine the PSBT fee")
+    try:
+        return _btc_value_to_sats(decoded["fee"])
+    except ValueError as exc:
+        raise RuntimeError(f"Bitcoin Core returned an invalid PSBT fee: {exc}") from exc
+
+
+def _check_recipient(outputs, recipient_script, amount_sats):
+    recipient_outputs = [value for script, value in outputs
+                         if script == recipient_script.lower()]
+    if recipient_outputs != [amount_sats]:
+        raise RuntimeError(
+            "Bitcoin transaction does not contain exactly one recipient output "
+            "matching the requested address and amount"
+        )
 
 
 class BTCMainnetSender:
-    """Real Bitcoin transaction sender.
+    """Create and sign a Bitcoin mainnet transaction without broadcasting it."""
 
-    Args:
-        seed: Random seed for reproducibility.
-    """
+    def __init__(self, rpc=None):
+        self.rpc = rpc or BitcoinCoreRPC()
 
-    def __init__(self, seed: Optional[int] = None):
-        self.rng = np.random.RandomState(seed)
+    def _require_mainnet(self):
+        if getattr(self.rpc, "network", None) != "main":
+            raise RuntimeError("Bitcoin mainnet spending requires a mainnet Core wallet")
+        network = self.rpc._check_network()
+        if not isinstance(network, dict) or network.get("chain") != "main":
+            raise RuntimeError("Bitcoin Core is not connected to mainnet")
 
-    def fetch_utxos(self, address: str) -> List[UTXO]:
-        """Fetch UTXOs for an address from mempool.space.
+    def create_transaction(self, to_address: str, amount_btc) -> PreparedBitcoinTransaction:
+        """Create an unsigned PSBT for the requested exact BTC amount."""
+        if not isinstance(to_address, str) or not to_address.strip():
+            raise ValueError("destination address is required")
+        amount_sats = _btc_value_to_sats(amount_btc)
+        self._require_mainnet()
 
-        Args:
-            address: Bitcoin P2PKH address.
+        address_info = self.rpc.call("validateaddress", [to_address])
+        if not isinstance(address_info, dict) or address_info.get("isvalid") is not True:
+            raise ValueError("destination is not a valid Bitcoin mainnet address")
+        recipient_script = address_info.get("scriptPubKey")
+        if not isinstance(recipient_script, str) or not re.fullmatch(
+            r"(?:[0-9a-fA-F]{2})+", recipient_script
+        ):
+            raise RuntimeError("Bitcoin Core returned an invalid destination script")
 
-        Returns:
-            List of UTXOs.
-        """
-        import requests
-        url = f"https://mempool.space/api/address/{address}/utxo"
-        resp = requests.get(url, timeout=10)
-        if resp.status_code != 200:
-            return []
+        prepared = self.rpc.prepare_funding(to_address, amount_sats)
+        if not isinstance(prepared, dict):
+            raise RuntimeError("Bitcoin Core did not return a PSBT")
+        psbt = prepared.get("psbt")
+        fee_sats = prepared.get("fee_sats")
+        if not isinstance(psbt, str) or not psbt.strip():
+            raise RuntimeError("Bitcoin Core did not return a PSBT")
+        if isinstance(fee_sats, bool) or not isinstance(fee_sats, int) or fee_sats <= 0:
+            raise RuntimeError("Bitcoin Core returned an invalid transaction fee")
 
-        utxos = []
-        for utxo in resp.json():
-            utxos.append(UTXO(
-                txid=utxo['txid'],
-                vout=utxo['vout'],
-                value_sats=utxo['value'],
-                script_pubkey=utxo.get('status', {}).get('block_height', 0),
-            ))
-        return utxos
+        decoded = self.rpc.call("decodepsbt", [psbt])
+        outputs = _decoded_outputs(decoded)
+        if _decoded_fee_sats(decoded) != fee_sats:
+            raise RuntimeError("Bitcoin Core PSBT fee does not match its fee quote")
+        _check_recipient(outputs, recipient_script, amount_sats)
+        return PreparedBitcoinTransaction(
+            psbt=psbt,
+            psbt_sha256=hashlib.sha256(psbt.encode("ascii")).hexdigest(),
+            address=to_address,
+            amount_sats=amount_sats,
+            fee_sats=fee_sats,
+            recipient_script=recipient_script.lower(),
+            outputs=outputs,
+        )
 
-    def create_transaction(self, to_address: str, amount_btc: float,
-                           utxos: List[UTXO], fee_sats: int = 10000,
-                           change_address: Optional[str] = None) -> dict:
-        """Create a Bitcoin transaction.
+    def sign_transaction(self, prepared: PreparedBitcoinTransaction) -> dict:
+        """Sign and finalize an unchanged PSBT; never submit it to a node."""
+        if not isinstance(prepared, PreparedBitcoinTransaction):
+            raise TypeError("sign_transaction requires a prepared Bitcoin transaction")
+        if prepared.network != "main":
+            raise ValueError("prepared transaction is not for Bitcoin mainnet")
+        digest = hashlib.sha256(prepared.psbt.encode("ascii")).hexdigest()
+        if digest != prepared.psbt_sha256:
+            raise ValueError("PSBT changed after preparation")
+        self._require_mainnet()
 
-        Args:
-            to_address: Destination BTC address.
-            amount_btc: Amount in BTC to send.
-            utxos: List of UTXOs to spend.
-            fee_sats: Transaction fee in satoshis.
-            change_address: Address for change (defaults to input address).
+        decoded_psbt = self.rpc.call("decodepsbt", [prepared.psbt])
+        outputs = _decoded_outputs(decoded_psbt)
+        if _decoded_fee_sats(decoded_psbt) != prepared.fee_sats:
+            raise RuntimeError("PSBT fee changed after preparation")
+        _check_recipient(outputs, prepared.recipient_script, prepared.amount_sats)
+        if outputs != prepared.outputs:
+            raise ValueError("PSBT outputs changed after preparation")
 
-        Returns:
-            Transaction dict with inputs, outputs, etc.
-        """
-        amount_sats = int(amount_btc * 100_000_000)
+        processed = self.rpc.call_wallet("walletprocesspsbt", [prepared.psbt])
+        if not isinstance(processed, dict) or processed.get("complete") is not True:
+            raise RuntimeError("configured Bitcoin Core wallet could not sign the transaction")
+        signed_psbt = processed.get("psbt")
+        if not isinstance(signed_psbt, str) or not signed_psbt:
+            raise RuntimeError("Bitcoin Core wallet returned no signed PSBT")
 
-        # Select UTXOs
-        selected = []
-        total = 0
-        for utxo in sorted(utxos, key=lambda u: u.value_sats, reverse=True):
-            selected.append(utxo)
-            total += utxo.value_sats
-            if total >= amount_sats + fee_sats:
-                break
+        finalized = self.rpc.call_wallet("finalizepsbt", [signed_psbt])
+        if (
+            not isinstance(finalized, dict)
+            or finalized.get("complete") is not True
+            or not isinstance(finalized.get("hex"), str)
+        ):
+            raise RuntimeError("Bitcoin Core could not finalize the signed transaction")
+        raw_hex = finalized["hex"]
+        if not raw_hex or len(raw_hex) % 2:
+            raise RuntimeError("Bitcoin Core returned invalid transaction hex")
+        try:
+            bytes.fromhex(raw_hex)
+        except ValueError as exc:
+            raise RuntimeError("Bitcoin Core returned invalid transaction hex") from exc
 
-        if total < amount_sats + fee_sats:
-            raise ValueError("Insufficient funds")
+        decoded_tx = self.rpc.call("decoderawtransaction", [raw_hex])
+        final_outputs = _decoded_outputs(decoded_tx)
+        _check_recipient(final_outputs, prepared.recipient_script, prepared.amount_sats)
+        if final_outputs != prepared.outputs:
+            raise RuntimeError("signed transaction outputs differ from the prepared PSBT")
+        txid = decoded_tx.get("txid") if isinstance(decoded_tx, dict) else None
+        if not isinstance(txid, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", txid):
+            raise RuntimeError("Bitcoin Core returned an invalid transaction ID")
 
-        # Build transaction
-        tx = {
-            'version': 2,
-            'inputs': [],
-            'outputs': [
-                {
-                    'address': to_address,
-                    'value': amount_sats,
-                }
-            ],
-            'locktime': 0,
+        return {
+            "txid": txid.lower(),
+            "hex": raw_hex.lower(),
+            "amount_sats": prepared.amount_sats,
+            "fee_sats": prepared.fee_sats,
+            "address": prepared.address,
         }
 
-        # Add change output
-        change = total - amount_sats - fee_sats
-        if change > 546:  # Dust threshold
-            change_addr = change_address or selected[0].txid[:34]
-            tx['outputs'].append({
-                'address': change_addr,
-                'value': change,
-            })
-
-        return tx
-
-    def sign_transaction(self, tx: dict, mnemonic: str) -> str:
-        """Sign a Bitcoin transaction with a mnemonic.
-
-        Args:
-            tx: Transaction dict.
-            mnemonic: BIP39 mnemonic for signing.
-
-        Returns:
-            Signed transaction hex.
-        """
-        # Simplified signing — in production, use a proper library
-        seed = hashlib.pbkdf2_hmac(
-            'sha512', mnemonic.encode(), b'mnemonic', 2048, 64
+    def broadcast(self, _tx_hex):
+        """Broadcasting is intentionally not exposed by this sender."""
+        raise NotImplementedError(
+            "broadcasting is disabled; review and submit the signed transaction separately"
         )
-        priv_key = seed[:32]
-
-        # Simulate signed tx hex
-        tx_data = f"{tx['version']}{''.join(str(o['value']) for o in tx['outputs'])}"
-        sig_hash = hashlib.sha256(tx_data.encode()).hexdigest()
-
-        # Return simulated signed tx
-        return sig_hash * 4  # Pad to reasonable length
-
-    def broadcast(self, tx_hex: str) -> Tuple[bool, str]:
-        """Broadcast a transaction to the Bitcoin network.
-
-        Args:
-            tx_hex: Signed transaction hex.
-
-        Returns:
-            Tuple of (success, txid_or_error).
-        """
-        import requests
-        try:
-            resp = requests.post(
-                "https://mempool.space/api/tx",
-                data=tx_hex,
-                timeout=30
-            )
-            if resp.status_code == 200:
-                return True, resp.text
-            else:
-                return False, f"HTTP {resp.status_code}: {resp.text}"
-        except Exception as e:
-            return False, str(e)

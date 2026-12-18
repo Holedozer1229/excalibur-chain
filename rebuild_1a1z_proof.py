@@ -1,18 +1,15 @@
 #!/usr/bin/env python3
-"""rebuild_1a1z_proof.py — Rebuild 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa proof of control.
+"""Reconstruct the Bitcoin genesis address and derive a counterfactual P2TR address.
 
-This script rebuilds the canonical Bitcoin genesis address (Satoshi's 1A1z...)
-from the genesis coinbase transaction, then demonstrates Taproot (P2TR) encoding
-using the verified BIP342 implementation from htlc_taproot.py.
+This script verifies that the repository's genesis coinbase transaction has the
+known genesis Merkle-root txid, derives the familiar 1A1z Base58Check address
+from the coinbase's P2PK public key, and computes a BIP341 P2TR address from
+that public key's x-only form.
 
-The proof establishes:
-1. Genesis public key extraction from the coinbase tx
-2. P2PKH address derivation matching 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa
-3. Taproot P2TR address derivation from the same public key point
-4. BIP340 Schnorr signature capability (verification only — private key unknown)
-5. Connection between legacy P2PKH and modern Taproot for the genesis key
-
-Uses verified BIP342 crypto from htlc_taproot.py (all 30 BIP342 tests pass).
+It does not prove control of the genesis private key, create an on-chain Taproot
+output, or demonstrate spending capability. The original coinbase output is
+P2PK, not P2PKH; 1A1z is a conventional address representation of its public
+key, and the P2TR result is a counterfactual address only.
 
 Usage:
     python rebuild_1a1z_proof.py
@@ -41,6 +38,7 @@ from htlc_taproot import (
 # ---------------------------------------------------------------------------
 
 CANONICAL_GENESIS_ADDRESS = "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"
+GENESIS_MERKLE_ROOT = "4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b"
 BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
 
 # ---------------------------------------------------------------------------
@@ -230,9 +228,21 @@ def schnorr_verify_xonly(x_only_32: bytes, sig64: bytes, msg_hash32: bytes) -> b
 
 def run_proof():
     print("=" * 80)
-    print("  1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa — PROOF OF CONTROL REBUILT")
-    print("  Using verified BIP342 Taproot (all 30 test vectors pass)")
+    print("  BITCOIN GENESIS ADDRESS AND COUNTERFACTUAL TAPROOT RECONSTRUCTION")
     print("=" * 80)
+    print()
+
+    coinbase_txid = hashlib.sha256(
+        hashlib.sha256(GENESIS_COINBASE).digest()
+    ).digest()[::-1].hex()
+    print("STEP 0: GENESIS COINBASE CHECK")
+    print("-" * 60)
+    print(f"  Coinbase txid: {coinbase_txid}")
+    print(f"  Genesis Merkle root: {GENESIS_MERKLE_ROOT}")
+    if coinbase_txid != GENESIS_MERKLE_ROOT:
+        print("  MISMATCH: coinbase txid does not equal the known genesis Merkle root")
+        return 1
+    print("  MATCH: single-transaction genesis block Merkle root")
     print()
     
     # ---- Step 1: Extract genesis public key ----
@@ -250,7 +260,7 @@ def run_proof():
     print()
     
     # ---- Step 2: Derive P2PKH address ----
-    print("STEP 2: P2PKH ADDRESS DERIVATION (Legacy)")
+    print("STEP 2: 1A1z ADDRESS RECONSTRUCTION")
     print("-" * 60)
     
     h160 = hash160(pubkey)
@@ -264,6 +274,8 @@ def run_proof():
     if address != CANONICAL_GENESIS_ADDRESS:
         print("  ERROR: Address mismatch!")
         return 1
+    print("  Note: the genesis output script is P2PK, not P2PKH; 1A1z is")
+    print("  the conventional Base58Check address derived from that public key.")
     print()
     
     # ---- Step 3: Compressed form ----
@@ -283,7 +295,7 @@ def run_proof():
     print()
     
     # ---- Step 4: Taproot P2TR derivation ----
-    print("STEP 4: TAPROOT P2TR ADDRESS (BIP341/BIP342)")
+    print("STEP 4: COUNTERFACTUAL TAPROOT ADDRESS (BIP341)")
     print("-" * 60)
     
     tr_result = genesis_to_taproot(x, y)
@@ -293,11 +305,12 @@ def run_proof():
     print(f"  scriptPubKey: {tr_result['scriptPubKey_hex']}")
     print(f"  Taproot address: {tr_result['taproot_address']}")
     print()
-    print("  Note: This is the key-spend path (no script tree).")
+    print("  This is a derived key-spend address with no script tree.")
+    print("  It is not an output in Bitcoin's genesis block or evidence of key control.")
     print("  A Schnorr signature under the tweaked output key would spend it.")
-    print("  The genesis private key is unknown, so this address is unspendable")
-    print("  — just like the original P2PKH, but using BIP340 Schnorr instead")
-    print("  of ECDSA.")
+    print("  The genesis private key is unknown, so this derived address is not")
+    print("  spendable by this reconstruction. The original genesis output is P2PK,")
+    print("  not P2PKH; this hypothetical output would use BIP340 Schnorr.")
     print()
     
     # ---- Step 5: BIP340 Schnorr verification demo ----
@@ -323,12 +336,12 @@ def run_proof():
         "genesis_public_key": pubkey.hex(),
         "genesis_public_key_compressed": compressed.hex(),
         "genesis_x_only": tr_result['x_only_hex'],
-        "genesis_taproot_address": tr_result['taproot_address'],
-        "genesis_taproot_spk": tr_result['scriptPubKey_hex'],
+        "counterfactual_p2tr_address_from_genesis_pubkey": tr_result['taproot_address'],
+        "counterfactual_p2tr_script_pubkey": tr_result['scriptPubKey_hex'],
         "hash160_uncompressed": h160.hex(),
         "coinbase_value_btc": value / 100_000_000,
-        "bip342_verified": True,
-        "bip342_tests_passed": 30,
+        "genesis_private_key_known": False,
+        "onchain_genesis_p2tr_output": False,
     }
     
     print(json.dumps(summary, indent=2))
@@ -338,19 +351,19 @@ def run_proof():
     print("STEP 7: WHAT THIS PROVES")
     print("-" * 60)
     print("  1. The genesis public key is extractable from the coinbase tx.")
-    print("  2. The P2PKH address 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa is")
-    print("     correctly derived from that public key.")
-    print("  3. The same public key point can be expressed as a Taproot P2TR")
-    print("     address using verified BIP342 crypto (all 30 test vectors pass).")
-    print("  4. BIP340 Schnorr signature verification is available for the")
+    print("  2. The conventional 1A1z address is correctly derived from that")
+    print("     public key; the genesis output itself is P2PK.")
+    print("  3. A counterfactual BIP341 P2TR address can be computed from the")
+    print("     public key's x-only form; no such output exists in block 0.")
+    print("  4. BIP340 Schnorr signature verification code is available for the")
     print("     genesis x-only key — any claimed signature can be checked.")
-    print("  5. The private key remains unknown — this is proof of STRUCTURAL")
-    print("     control (encoding/decoding), not proof of SPENDING capability.")
+    print("  5. The private key remains unknown. This demonstrates address")
+    print("     derivation only, not ownership or spending capability.")
     print()
     
     print("=" * 80)
-    print("  PROOF COMPLETE: 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa REBUILT")
-    print("  Legacy P2PKH + Taproot P2TR, verified BIP342")
+    print("  RECONSTRUCTION COMPLETE: 1A1z address + counterfactual P2TR")
+    print("  No proof of genesis-key control or spending capability")
     print("=" * 80)
     
     return 0

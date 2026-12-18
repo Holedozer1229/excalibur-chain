@@ -170,7 +170,7 @@ def base58check_decode(s):
 # ============================================================
 
 
-def bech32_encode(hrp, data):
+def bech32_encode(hrp, witver, data):
     charset = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
 
     def bech32_polymod(values):
@@ -199,11 +199,13 @@ def bech32_encode(hrp, data):
         while bitcount >= 5:
             bitcount -= 5
             five_bit_groups.append((bits >> bitcount) & 0x1F)
+    if bitcount:
+        five_bit_groups.append((bits << (5 - bitcount)) & 0x1F)
 
-    values = expand_hrp(hrp) + five_bit_groups + [0] * 6
+    values = expand_hrp(hrp) + [witver] + five_bit_groups + [0] * 6
     checksum = bech32_polymod(values) ^ 1
     checksum_chars = [charset[(checksum >> 5 * (5 - i)) & 31] for i in range(6)]
-    data_chars = [charset[d] for d in five_bit_groups]
+    data_chars = [charset[witver]] + [charset[d] for d in five_bit_groups]
     return hrp + "1" + "".join(data_chars + checksum_chars)
 
 
@@ -252,7 +254,7 @@ def p2pkh_address(pubkey_bytes):
 
 def p2wpkh_address(pubkey_bytes):
     h = hash160(pubkey_bytes)
-    return bech32_encode("bc", h)
+    return bech32_encode("bc", 0, h)
 
 
 def script_pubkey_for(addr):

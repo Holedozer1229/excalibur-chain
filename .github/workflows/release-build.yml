@@ -3,7 +3,7 @@ name: AetherionEXCAL Release Builds
 on:
   push:
     branches: [master]
-    tags: ["v3.1.2"]
+    tags: ["v3.1.3"]
   workflow_dispatch:
 
 permissions:
@@ -58,7 +58,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $version = "3.1.2"
+          $version = "3.1.3"
           New-Item -ItemType Directory -Force -Path "installer" | Out-Null
           $iscc = @(
             (Join-Path $env:ProgramFiles "Inno Setup 7\ISCC.exe"),
@@ -81,11 +81,13 @@ jobs:
           }
 
           Copy-Item "dist\AetherionEXCAL.exe" "installer\AetherionEXCAL-$version-x64.exe"
+          Copy-Item "dist\EXCAL-Wallet.exe" "installer\EXCAL-Wallet-$version-x64.exe"
 
           $files = @(
             "installer\AetherionEXCAL-Setup-$version.exe",
             "installer\AetherionEXCAL-SkyNet-Full-$version.exe",
-            "installer\AetherionEXCAL-$version-x64.exe"
+            "installer\AetherionEXCAL-$version-x64.exe",
+            "installer\EXCAL-Wallet-$version-x64.exe"
           )
           foreach ($file in $files) {
             if (-not (Test-Path $file) -or (Get-Item $file).Length -eq 0) {
@@ -99,9 +101,10 @@ jobs:
           name: AetherionEXCAL-windows-x64
           if-no-files-found: error
           path: |
-            installer/AetherionEXCAL-Setup-3.1.2.exe
-            installer/AetherionEXCAL-SkyNet-Full-3.1.2.exe
-            installer/AetherionEXCAL-3.1.2-x64.exe
+            installer/AetherionEXCAL-Setup-3.1.3.exe
+            installer/AetherionEXCAL-SkyNet-Full-3.1.3.exe
+            installer/AetherionEXCAL-3.1.3-x64.exe
+            installer/EXCAL-Wallet-3.1.3-x64.exe
 
   macos:
     name: macOS ${{ matrix.arch }} application
@@ -144,14 +147,14 @@ jobs:
             *) echo "Unexpected architecture: expected $ARCH, got $actual_arch" >&2; exit 1 ;;
           esac
           ditto -c -k --sequesterRsrc --keepParent dist/AetherionEXCAL \
-            "AetherionEXCAL-3.1.2-mac-$ARCH.zip"
+            "AetherionEXCAL-3.1.3-mac-$ARCH.zip"
 
       - name: Upload macOS release asset
         uses: actions/upload-artifact@v4
         with:
           name: AetherionEXCAL-macos-${{ matrix.arch }}
           if-no-files-found: error
-          path: AetherionEXCAL-3.1.2-mac-${{ matrix.arch }}.zip
+          path: AetherionEXCAL-3.1.3-mac-${{ matrix.arch }}.zip
 
   android:
     name: Android wallet source package
@@ -163,17 +166,17 @@ jobs:
       - name: Package Android project
         run: |
           set -euo pipefail
-          zip -r AetherionEXCAL-3.1.2-android.zip \
+          zip -r AetherionEXCAL-3.1.3-android.zip \
             buildozer.spec main.py kivy_wallet \
             -x '*/__pycache__/*' '*.pyc'
-          test -s AetherionEXCAL-3.1.2-android.zip
+          test -s AetherionEXCAL-3.1.3-android.zip
 
       - name: Upload Android release asset
         uses: actions/upload-artifact@v4
         with:
           name: AetherionEXCAL-android
           if-no-files-found: error
-          path: AetherionEXCAL-3.1.2-android.zip
+          path: AetherionEXCAL-3.1.3-android.zip
 
   ios:
     name: iOS wallet Xcode project package
@@ -203,21 +206,21 @@ jobs:
       - name: Package iOS Xcode project
         run: |
           set -euo pipefail
-          zip -r AetherionEXCAL-3.1.2-ios.zip \
+          zip -r AetherionEXCAL-3.1.3-ios.zip \
             AetherionEXCAL-ios \
             -x '*/__pycache__/*' '*.pyc'
-          test -s AetherionEXCAL-3.1.2-ios.zip
+          test -s AetherionEXCAL-3.1.3-ios.zip
 
       - name: Upload iOS release asset
         uses: actions/upload-artifact@v4
         with:
           name: AetherionEXCAL-ios
           if-no-files-found: error
-          path: AetherionEXCAL-3.1.2-ios.zip
+          path: AetherionEXCAL-3.1.3-ios.zip
 
   publish:
     name: Publish GitHub release assets
-    if: github.ref == 'refs/tags/v3.1.2'
+    if: github.ref == 'refs/tags/v3.1.3'
     needs: [windows, macos, android, ios]
     runs-on: ubuntu-latest
     permissions:

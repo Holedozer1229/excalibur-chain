@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#080a12">
+    <meta name="description" content="Aetherion EXCAL is an experimental Bitcoin-derived network built around fixed spend locks, published protocol materials, and open-source tooling.">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Aetherion EXCAL — Rules you can inspect">
+    <meta property="og:description" content="A Bitcoin-derived experimental network with fixed lock types and published consensus rules. Verify the code before you trust it.">
+    <title>Aetherion EXCAL — Rules you can inspect</title>
+    <link rel="icon" href="./excal-swords-shield.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="./styles.css">
+    <script src="./app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <div class="ambient ambient-one" aria-hidden="true"></div>
+    <div class="ambient ambient-two" aria-hidden="true"></div>
+
+    <header class="site-header">
+      <div class="header-inner">
+        <a class="brand" href="#top" aria-label="Aetherion EXCAL home">
+          <img class="brand-logo" src="./aetherion-logo.webp" width="42" height="42" alt="">
+          <span class="brand-copy">
+            <strong>AETHERION</strong>
+            <span>EXCAL CHAIN</span>
+          </span>
+        </a>
+        <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="primary-nav">
+          <span class="sr-only">Toggle navigation</span>
+          <span></span><span></span>
+        </button>
+        <nav class="primary-nav" id="primary-nav" aria-label="Primary navigation">
+          <a href="#protocol">Protocol</a>
+          <a href="#evidence">Evidence</a>
+          <a href="#builders">Build</a>
+          <a href="#network">Network</a>
+          <a class="nav-cta" href="https://github.com/Holedozer1229/excalibur-chain">View source <span aria-hidden="true">↗</span></a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero section-shell" id="top" aria-labelledby="hero-title">
+        <div class="hero-copy">
+          <p class="eyebrow"><span class="status-dot"></span> Source public · verify locally · experimental</p>
+          <h1 id="hero-title">Bring proofs.<br><em>Not faith.</em></h1>
+          <p class="hero-asset"><b>EXCAL</b><span>Native asset · independent Bitcoin-derived chain</span></p>
+          <p class="hero-lede">
+            EXCAL is an independent, Bitcoin-derived network with fixed spend conditions,
+            hash-based locks, and a deliberately narrow validation surface. Its ambitions
+            are unusual; its claims should remain testable. Begin with the project-authored
+            whitepaper, inspect the implementation, and decide what the evidence supports.
+          </p>
+          <div class="hero-actions">
+            <a class="button button-primary" href="https://github.com/Holedozer1229/excalibur-chain/blob/master/docs/aetherion-excalibur-whitepaper.md">
+              Read the protocol whitepaper <span aria-hidden="true">↗</span>
+            </a>
+            <a class="button button-secondary" href="https://github.com/Holedozer1229/excalibur-chain">
+              Explore the source
+            </a>
+          </div>
+          <p class="hero-caveat">Experimental network. Not independently audited. Do not use funds you cannot afford to lose.</p>
+        </div>
+
+        <div class="hero-art" aria-label="The EXCAL crossed-swords-and-shield emblem">
+          <div class="art-caption"><span>EXCAL / APP INSIGNIA</span><span class="live-mark"><i></i> OPEN SOURCE</span></div>
+          <div class="emblem-stage">
+            <img class="excal-emblem" src="./excal-swords-shield.svg" alt="Two crossed swords over a dimensional amethyst shield">
+          </div>
+          <div class="excal-wordmark"><strong>EXCAL</strong><span>THE NATIVE ASSET</span></div>
+          <div class="art-footer"><span>AETHERION / CADUCEUS</span><span>FIXED-LOCK NETWORK · 01</span></div>
+        </div>
+
+        <div class="hero-index" aria-label="Project principles">
+          <span><b>01</b> Fixed lock families</span>
+          <span><b>02</b> Published protocol materials</span>
+          <span><b>03</b> Verify before use</span>
+        </div>
+      </section>
+
+      <section class="intro section-shell" id="protocol" aria-labelledby="protocol-title">
+        <div class="section-heading">
+          <p class="eyebrow">01 / Protocol</p>
+          <h2 id="protocol-title">A smaller language for spends.</h2>
+          <p>EXCAL replaces general-purpose Bitcoin Script execution with a fixed set of spend conditions. That makes the validator easier to describe—not automatically safer. The exact rules and limits belong in the implementation and published protocol materials.</p>
+        </div>
+        <div class="lock-grid">
+          <article class="lock-card lock-card-featured">
+            <div class="lock-top"><span class="lock-number">01</span><span class="lock-code">PKH</span></div>
+            <h3>Public-key hash</h3>
+            <p>A conventional key-controlled spend condition. This path retains secp256k1 assumptions; familiarity is not post-quantum assurance.</p>
+            <span class="lock-chip">KEY-BASED</span>
+          </article>
+          <article class="lock-card">
+            <div class="lock-top"><span class="lock-number">02</span><span class="lock-code">PQH</span></div>
+            <h3>Hash-only spend</h3>
+            <p>A Trifold-backed, hash-only spend path with no elliptic-curve signature in that spend. Its security still rests on hash assumptions and an unreviewed construction.</p>
+            <span class="lock-chip">HASH-BASED</span>
+          </article>
+          <article class="lock-card">
+            <div class="lock-top"><span class="lock-number">03</span><span class="lock-code">HTLC</span></div>
+            <h3>Hash + time</h3>
+            <p>Claim by revealing the required preimage; refund after the configured timeout. Correct deadlines and chain conditions matter.</p>
+            <span class="lock-chip">TIME-LOCKED</span>
+          </article>
+          <article class="lock-card">
+            <div class="lock-top"><span class="lock-number">04</span><span class="lock-code">QHTLC</span></div>
+            <h3>Hash-based HTLC</h3>
+            <p>A conditional hash-and-time path using Trifold signatures. The design intent does not make the entire system quantum-safe.</p>
+            <span class="lock-chip">SWAP PRIMITIVE</span>
+          </article>
+          <article class="lock-card lock-card-wide">
+            <div class="lock-top"><span class="lock-number">05</span><span class="lock-code">TRIFOLD</span></div>
+            <h3>Structured hash commitment</h3>
+            <p>A ternary Merkle construction with one-time leaf state. Persistent wallet state needs careful handling; existing tests are not a security audit.</p>
+            <span class="lock-chip">STATEFUL · REVIEW REQUIRED</span>
+          </article>
+        </div>
+        <div class="section-footnote">
+          <span class="footnote-line"></span>
+          <p>Lock names are not a substitute for witness formats, activation heights, or failure rules. <a href="https://github.com/Holedozer1229/excalibur-chain/blob/master/fork_node.py">Inspect the validator source <span aria-hidden="true">↗</span></a></p>
+        </div>
+      </section>
+
+      <section class="evidence section-shell" id="evidence" aria-labelledby="evidence-title">
+        <div class="evidence-main">
+          <p class="eyebrow">02 / Evidence over assertion</p>
+          <h2 id="evidence-title">Trust is a process.<br><em>Not a badge.</em></h2>
+          <p class="evidence-lede">The master branch exposes a project-authored whitepaper, verifier source, and selected tests. Treat these as material to inspect—not independent certification. The whitepaper is an overview, not a normative consensus specification; no third-party audit or second node implementation is claimed.</p>
+          <a class="text-link" href="https://github.com/Holedozer1229/excalibur-chain/tree/master/test_fixtures">Inspect published fixture data <span aria-hidden="true">↗</span></a>
+        </div>
+        <div class="evidence-panel">
+          <div class="panel-top"><span>PUBLIC EVIDENCE TRAIL</span><span class="panel-state">INSPECT / VERIFY</span></div>
+          <a class="evidence-row" href="https://github.com/Holedozer1229/excalibur-chain/blob/master/docs/aetherion-excalibur-whitepaper.md">
+            <span class="evidence-icon">01</span><span><b>Protocol whitepaper</b><small>Lock design, DAA, AuxPoW, and stated limitations</small></span><span class="row-arrow">↗</span>
+          </a>
+          <a class="evidence-row" href="https://github.com/Holedozer1229/excalibur-chain/blob/master/tests/test_trifold_lockbox_state.py">
+            <span class="evidence-icon">02</span><span><b>Trifold state tests</b><small>Published tests for lockbox state handling</small></span><span class="row-arrow">↗</span>
+          </a>
+          <a class="evidence-row" href="https://github.com/Holedozer1229/excalibur-chain/blob/master/docs/MULTI_PLATFORM_BUILD.md">
+            <span class="evidence-icon">03</span><span><b>Multi-platform build notes</b><small>Platform prerequisites and build commands; check version details against the release</small></span><span class="row-arrow">↗</span>
+          </a>
+          <a class="evidence-row" href="https://github.com/Holedozer1229/excalibur-chain/blob/master/genealogy_verify.py">
+            <span class="evidence-icon">04</span><span><b>Reference chain verifier</b><small>Review the source for historical chain checks; replay is not external review</small></span><span class="row-arrow">↗</span>
+          </a>
+          <div class="panel-warning"><span aria-hidden="true">!</span><p>Hash-based spending does not make the entire system quantum-proof. Consensus, wallet, randomness, implementation, and operational risks remain.</p></div>
+        </div>
+      </section>
+
+      <section class="builders section-shell" id="builders" aria-labelledby="builders-title">
+        <div class="section-heading section-heading-row">
+          <div>
+            <p class="eyebrow">03 / Build & verify</p>
+            <h2 id="builders-title">Start with the artifacts.</h2>
+          </div>
+          <p>Use published source and release notes; do not rely on screenshots, copied commands, or claims detached from a commit.</p>
+        </div>
+        <div class="builder-grid">
+          <article class="builder-card">
+            <span class="builder-label">FOR DEVELOPERS</span>
+            <div class="builder-symbol" aria-hidden="true">⌘</div>
+            <h3>Read the protocol materials</h3>
+            <p>Use the whitepaper for orientation, then follow important claims into the validator and the tests that exercise them.</p>
+            <a href="https://github.com/Holedozer1229/excalibur-chain/blob/master/docs/aetherion-excalibur-whitepaper.md">Protocol whitepaper <span aria-hidden="true">↗</span></a>
+          </article>
+          <article class="builder-card">
+            <span class="builder-label">FOR OPERATORS</span>
+            <div class="builder-symbol" aria-hidden="true">⌁</div>
+            <h3>Build the software</h3>
+            <p>Review platform prerequisites and build commands. Pin the source revision, inspect the package, and begin in a controlled environment; the guide may lag current releases.</p>
+            <a href="https://github.com/Holedozer1229/excalibur-chain/blob/master/docs/MULTI_PLATFORM_BUILD.md">Build instructions <span aria-hidden="true">↗</span></a>
+          </article>
+          <article class="builder-card">
+            <span class="builder-label">FOR WALLET USERS</span>
+            <div class="builder-symbol" aria-hidden="true">◈</div>
+            <h3>Use a fresh wallet first</h3>
+            <p>Move active Bitcoin to a fresh wallet before testing fork software. Keep old keys offline and use only funds you can afford to lose.</p>
+            <a href="https://github.com/Holedozer1229/excalibur-chain/releases/latest">View published releases <span aria-hidden="true">↗</span></a>
+          </article>
+        </div>
+        <div class="release-strip">
+          <div><span class="release-dot"></span><span><b>EXCAL releases</b><small>Check tags, hashes, and source commit before installation.</small></span></div>
+          <a class="button button-small" href="https://github.com/Holedozer1229/excalibur-chain/releases/latest">Open releases <span aria-hidden="true">↗</span></a>
+        </div>
+      </section>
+
+      <section class="network section-shell" id="network" aria-labelledby="network-title">
+        <div class="network-heading">
+          <p class="eyebrow">04 / Participation</p>
+          <h2 id="network-title">A network is built by its operators.</h2>
+          <p>Independent operators can add scrutiny and resilience, but participation requires care: review peer discovery, exposed services, and pool practices before connecting. No uptime, security threshold, or mining profitability is promised.</p>
+        </div>
+        <div class="network-cards">
+          <a class="network-card" href="https://github.com/Holedozer1229/excalibur-chain/blob/master/docs/P2P-EREPR.md">
+            <span class="network-card-index">01 — PEERS</span><strong>Run a node</strong><span>Inspect discovery and peer rules before exposing a service.</span><i aria-hidden="true">↗</i>
+          </a>
+          <a class="network-card" href="https://github.com/Holedozer1229/excalibur-chain/blob/master/docs/SKYNET_NODE.md">
+            <span class="network-card-index">02 — MINERS</span><strong>Review mining setup</strong><span>Understand the mining configuration and payout path first.</span><i aria-hidden="true">↗</i>
+          </a>
+          <a class="network-card" href="https://github.com/Holedozer1229/excalibur-chain/tree/master">
+            <span class="network-card-index">03 — CONTRIBUTORS</span><strong>Contribute in public</strong><span>Issues, patches, reproducible tests, and review are the signal.</span><i aria-hidden="true">↗</i>
+          </a>
+        </div>
+      </section>
+
+      <section class="disclosure section-shell" aria-labelledby="disclosure-title">
+        <div class="disclosure-mark" aria-hidden="true"><span>!</span></div>
+        <div class="disclosure-copy">
+          <p class="eyebrow">05 / Clear-eyed disclosure</p>
+          <h2 id="disclosure-title">Experimental means experimental.</h2>
+          <p>EXCAL is independent software, distinct from the separate EXS project. It is not Bitcoin and is not endorsed by Bitcoin Core. Nothing here implies an exchange listing, institutional backing, liquidity, or financial return. No independent audit or second node implementation is represented as complete. Fork snapshots, key handling, supply distribution, and reorganization policy each carry trust boundaries.</p>
+          <ul class="disclosure-checks">
+            <li><b>Cryptography:</b> hash-only spend paths do not make every layer quantum-safe; PKH retains classical secp256k1 assumptions.</li>
+            <li><b>Review:</b> whitepaper claims and project tests are self-published evidence, not independent certification.</li>
+            <li><b>Wallet safety:</b> move active BTC first, keep existing keys offline, and treat fork-only funds as experimental.</li>
+          </ul>
+          <div class="disclosure-links">
+            <a href="https://github.com/Holedozer1229/excalibur-chain/blob/master/docs/GOVERNANCE.md">Governance & trust boundaries <span aria-hidden="true">↗</span></a>
+            <a href="https://github.com/Holedozer1229/excalibur-chain/blob/master/docs/TOKENOMICS.md">Distribution disclosures <span aria-hidden="true">↗</span></a>
+          </div>
+        </div>
+        <div class="disclosure-side"><span>NO PROMISES</span><span>NO CUSTODY</span><span>NO AUDIT CLAIM</span></div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="footer-main">
+        <a class="brand footer-brand" href="#top">
+          <img class="brand-logo" src="./aetherion-logo.webp" width="38" height="38" alt="">
+          <span class="brand-copy"><strong>AETHERION</strong><span>EXCAL CHAIN</span></span>
+        </a>
+        <p>Open-source protocol research.<br>Verify every claim at its source.</p>
+        <nav aria-label="Footer navigation">
+          <a href="https://github.com/Holedozer1229/excalibur-chain">GitHub</a>
+          <a href="https://github.com/Holedozer1229/excalibur-chain/releases/latest">Releases</a>
+          <a href="https://github.com/Holedozer1229/excalibur-chain/blob/master/LICENSE">License</a>
+        </nav>
+      </div>
+      <div class="footer-bottom"><span>© <span id="year">2026</span> Aetherion EXCAL</span><span>Independent · Experimental · Open source</span></div>
+    </footer>
+  </body>
+</html>
