@@ -1,6 +1,6 @@
 # Sponsored Heights — Live Inventory
 
-Fork tip **61513** · via live RPC · board generated 2026-12-18 19:24 UTC · refreshed hourly.
+Fork tip **61518** · via live RPC · board generated 2026-12-18 19:30 UTC · refreshed hourly.
 
 Every height below is for sale at the price shown — the same
 price the payment watcher enforces (see [SPONSOR.md](SPONSOR.md)
@@ -12,11 +12,6 @@ sponsored block: height 25,889, delivered 2026-10-23).
 
 | Height | Price (sats) | Price (BTC) | Status |
 |-------:|-------------:|------------:|:-------|
-| 61515 | 21,000 | 0.00021 | OPEN |
-| 61516 | 21,000 | 0.00021 | OPEN |
-| 61517 | 21,000 | 0.00021 | OPEN |
-| 61518 | 21,000 | 0.00021 | OPEN |
-| 61519 | 21,000 | 0.00021 | OPEN |
 | 61520 | 21,000 | 0.00021 | OPEN |
 | 61521 | 21,000 | 0.00021 | OPEN |
 | 61522 | 21,000 | 0.00021 | OPEN |
@@ -132,6 +127,11 @@ sponsored block: height 25,889, delivered 2026-10-23).
 | 61632 | 21,000 | 0.00021 | OPEN |
 | 61633 | 21,000 | 0.00021 | OPEN |
 | 61634 | 21,000 | 0.00021 | OPEN |
+| 61635 | 21,000 | 0.00021 | OPEN |
+| 61636 | 21,000 | 0.00021 | OPEN |
+| 61637 | 21,000 | 0.00021 | OPEN |
+| 61638 | 21,000 | 0.00021 | OPEN |
+| 61639 | 21,000 | 0.00021 | OPEN |
 
 Next round height: **62,000** (0.01 BTC). The named premium lots (26,400, 30,000, 0.05 BTC) are behind the tip.
 Round heights (every 1,000th) are 0.01 BTC; all others
