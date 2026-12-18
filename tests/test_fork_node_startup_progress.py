@@ -8,6 +8,75 @@ import fork_node
 
 
 class StartupProgressTests(unittest.TestCase):
+    def test_peer_discovery_refreshes_and_uses_configured_private_policy(self):
+        class FakeBootstrap:
+            server_url = "https://bootstrap.example"
+
+            def __init__(self):
+                self.register_calls = 0
+                self.listener_callback = None
+
+            def start_multicast_listener(self, callback):
+                self.listener_callback = callback
+
+            def register(self):
+                self.register_calls += 1
+
+            def discover_peers(self, limit):
+                return [("10.0.0.2", 9433), ("node.example", 9433)]
+
+            def discover_central_peers(self, limit):
+                return [("203.0.113.9", 9433)]
+
+            def broadcast_multicast(self):
+                pass
+
+        class TwoCycleStopEvent:
+            def __init__(self):
+                self.wait_calls = 0
+
+            def is_set(self):
+                return False
+
+            def wait(self, _interval):
+                self.wait_calls += 1
+                return self.wait_calls >= 2
+
+        class FakeP2P:
+            def __init__(self):
+                self.added = []
+
+            def add_peer(self, host, port, **kwargs):
+                self.added.append((host, port, kwargs))
+
+        bootstrap = FakeBootstrap()
+        p2p = FakeP2P()
+        fork_node._peer_discovery_loop(
+            bootstrap,
+            p2p,
+            TwoCycleStopEvent(),
+            "node.example",
+            9433,
+            allow_private=False,
+            interval=0,
+        )
+
+        self.assertEqual(bootstrap.register_calls, 2)
+        self.assertEqual(
+            p2p.added,
+            [
+                ("10.0.0.2", 9433, {"allow_private": False}),
+                ("203.0.113.9", 9433, {}),
+                ("10.0.0.2", 9433, {"allow_private": False}),
+                ("203.0.113.9", 9433, {}),
+            ],
+        )
+        bootstrap.listener_callback("lan-node", "192.168.1.3", 9433, 0)
+        self.assertEqual(
+            p2p.added[-1],
+            ("192.168.1.3", 9433, {"allow_private": False}),
+        )
+
     def test_progress_updates_stop_after_ready(self):
         startup_state = {
             "status": "starting",

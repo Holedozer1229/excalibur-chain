@@ -2061,6 +2061,47 @@ def _update_prometheus_metrics(metrics, store, p2p, last_height):
     return height
 
 
+def _peer_discovery_loop(
+    bootstrap_client,
+    p2p,
+    stop_event,
+    local_host,
+    listen_port,
+    allow_private,
+    interval=60,
+):
+    """Keep bootstrap registration fresh and reconnect to discovered peers."""
+    bootstrap_client.start_multicast_listener(
+        lambda node_id, host, port, services:
+        p2p.add_peer(host, port, allow_private=bool(allow_private))
+    )
+    while not stop_event.is_set():
+        try:
+            if bootstrap_client.server_url:
+                bootstrap_client.register()
+                local_peers = bootstrap_client.discover_peers(limit=8)
+            else:
+                local_peers = []
+            central_peers = bootstrap_client.discover_central_peers(limit=8)
+
+            for host, port in local_peers:
+                try:
+                    peer = (str(host).strip().strip("[]"), int(port))
+                except (TypeError, ValueError):
+                    continue
+                if peer != (local_host, listen_port):
+                    p2p.add_peer(
+                        peer[0], peer[1], allow_private=bool(allow_private)
+                    )
+            for host, port in central_peers:
+                p2p.add_peer(host, port)
+            bootstrap_client.broadcast_multicast()
+        except Exception:
+            logger.exception("Peer discovery cycle failed")
+        if stop_event.wait(interval):
+            break
+
+
 def main():
     _begin_startup()
     if not os.path.exists(CHAIN_FILE):
@@ -2124,6 +2165,8 @@ def main():
         raise
 
     bootstrap_client = None
+    bootstrap_thread = None
+    bootstrap_stop = threading.Event()
     try:
         p2p.start()
         ForkRPCHandler.store = store
@@ -2142,33 +2185,24 @@ def main():
                 pass
 
             bootstrap_client = BootstrapClient(
-                server_url=os.environ.get(
-                    "FORK_BOOTSTRAP_URL", "http://127.0.0.1:9435"
-                ),
-                host=local_host,
+                server_url=os.environ.get("FORK_BOOTSTRAP_URL"),
+                host=advertise_host or local_host,
                 port=p2p.listen_port,
             )
-
-            def discover_peers():
-                bootstrap_client.register()
-                local_peers = bootstrap_client.discover_peers(limit=8)
-                central_peers = bootstrap_client.discover_central_peers(limit=8)
-                for host, port in local_peers:
-                    if (host, int(port)) != (local_host, p2p.listen_port):
-                        p2p.add_peer(host, port, allow_private=True)
-                for host, port in central_peers:
-                    p2p.add_peer(host, port)
-                bootstrap_client.broadcast_multicast()
-                bootstrap_client.start_multicast_listener(
-                    lambda node_id, host, port, services:
-                    p2p.add_peer(host, port, allow_private=True)
-                )
-
-            threading.Thread(
-                target=discover_peers,
+            bootstrap_thread = threading.Thread(
+                target=_peer_discovery_loop,
+                args=(
+                    bootstrap_client,
+                    p2p,
+                    bootstrap_stop,
+                    advertise_host or local_host,
+                    p2p.listen_port,
+                    allow_private,
+                ),
                 daemon=True,
                 name="fork-node-peer-discovery",
-            ).start()
+            )
+            bootstrap_thread.start()
         except (ImportError, OSError, RuntimeError) as exc:
             logger.warning("P2P bootstrap discovery unavailable: %s", exc)
 
@@ -2206,6 +2240,9 @@ def main():
         _fail_startup()
         raise
     finally:
+        bootstrap_stop.set()
+        if bootstrap_thread:
+            bootstrap_thread.join(timeout=3)
         if bootstrap_client:
             bootstrap_client.unregister()
         p2p.stop()

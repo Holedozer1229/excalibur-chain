@@ -1,17 +1,16 @@
 #!/usr/bin/env python3
-"""postgres_p2p.py — PostgreSQL-backed persistent P2P database for AetherionEXCAL.
+"""postgres_p2p.py — SQLite-backed persistent P2P database for AetherionEXCAL.
 
 Provides persistent storage for peers, transactions, blocks, and gossip data.
-Uses SQLite as the default backend (zero setup) with optional PostgreSQL support
-for production deployments. Auto-creates all tables on first run.
+Uses SQLite for local P2P state. The bootstrap server can use the separate
+Supabase peer registry for shared peer discovery.
 
 Features:
 - Peer discovery and persistence
 - Transaction mempool with deduplication
 - Block header tracking
 - EREPR resonance state persistence
-- Automatic table creation and migration
-- SQLite default, PostgreSQL optional via DATABASE_URL env var
+- Automatic table creation
 """
 import json
 import os

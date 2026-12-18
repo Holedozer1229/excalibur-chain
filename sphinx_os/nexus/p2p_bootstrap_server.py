@@ -22,6 +22,7 @@ Usage:
 import hashlib
 import json
 import logging
+import os
 import socket
 import struct
 import threading
@@ -31,6 +32,7 @@ from http.server import HTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
 from .postgres_p2p import P2PDatabase
+from .supabase_peer_registry import SupabasePeerRegistry
 
 logger = logging.getLogger("bootstrap")
 
@@ -92,6 +94,18 @@ class BootstrapServer:
         self.multicast_group = multicast_group
         self.multicast_port = multicast_port
         self.db = P2PDatabase(db_path)
+        supabase_url = os.environ.get("EXCAL_SUPABASE_URL", "").strip()
+        supabase_key = os.environ.get("EXCAL_SUPABASE_SERVICE_ROLE_KEY", "").strip()
+        if bool(supabase_url) != bool(supabase_key):
+            raise RuntimeError(
+                "Set both EXCAL_SUPABASE_URL and "
+                "EXCAL_SUPABASE_SERVICE_ROLE_KEY to enable Supabase peer storage"
+            )
+        self.peer_registry = (
+            SupabasePeerRegistry(supabase_url, supabase_key)
+            if supabase_url
+            else self.db
+        )
         self._server = None
         self._thread = None
         self._multicast_thread = None
@@ -105,7 +119,7 @@ class BootstrapServer:
     
     def _load_peers(self):
         """Load peers from the persistent database."""
-        peers = self.db.get_peers(limit=1000)
+        peers = self.peer_registry.get_peers(limit=1000)
         for peer in peers:
             node_id = peer["node_id"]
             self._peers[node_id] = {
@@ -236,6 +250,10 @@ class BootstrapServer:
         if not node_id:
             node_id = hashlib.sha256(f"{host}:{port}".encode()).hexdigest()[:16]
         
+        # Persist to database
+        self.peer_registry.add_peer(
+            node_id, host, port, services, user_agent, version
+        )
         with self._lock:
             self._peers[node_id] = {
                 "node_id": node_id,
@@ -246,9 +264,6 @@ class BootstrapServer:
                 "user_agent": user_agent,
                 "version": version,
             }
-        
-        # Persist to database
-        self.db.add_peer(node_id, host, port, services, user_agent, version)
         logger.info(f"Registered peer {node_id} at {host}:{port}")
     
     def _get_peers_for_response(self, limit: int = 8) -> list:
@@ -294,6 +309,8 @@ class BootstrapServer:
                         if now - p.get("last_seen", 0) < PEER_ACTIVE_TIMEOUT)
         
         db_stats = self.db.get_stats()
+        db_stats["peers_total"] = total
+        db_stats["peers_connected"] = active
         return {
             "node_id": self._node_id,
             "port": self.port,
@@ -314,7 +331,7 @@ class BootstrapServer:
                 del self._peers[node_id]
         
         if stale:
-            self.db.prune_stale_peers(PEER_TTL)
+            self.peer_registry.prune_stale_peers(PEER_TTL)
             logger.info(f"Pruned {len(stale)} stale peers")
 
 
@@ -434,7 +451,7 @@ class BootstrapClient:
     Use this to register your node and discover peers.
     """
     
-    def __init__(self, server_url: str = None, node_id: str = None,
+    def __init__(self, server_url: str = "http://localhost:9435", node_id: str = None,
                  host: str = None, port: int = 9433,
                  services: int = 0, user_agent: str = "/AetherionEXCAL:1.0/"):
         """Initialize the bootstrap client.
@@ -447,7 +464,7 @@ class BootstrapClient:
             services: Your node's service flags
             user_agent: Your node's user agent string
         """
-        self.server_url = server_url or "http://localhost:9435"
+        self.server_url = server_url.rstrip("/") if server_url else None
         self.node_id = node_id or str(uuid.uuid4())
         self.host = host or self._get_local_ip()
         self.port = port
@@ -473,6 +490,8 @@ class BootstrapClient:
         Returns:
             bool: True if registration succeeded
         """
+        if not self.server_url:
+            return False
         try:
             import urllib.request
             data = json.dumps({
@@ -498,6 +517,8 @@ class BootstrapClient:
     
     def unregister(self):
         """Unregister this node from the bootstrap server."""
+        if not self.server_url:
+            return
         try:
             import urllib.request
             data = json.dumps({"node_id": self.node_id}).encode("utf-8")
@@ -522,6 +543,8 @@ class BootstrapClient:
         Returns:
             list[tuple]: (host, port) pairs
         """
+        if not self.server_url:
+            return []
         try:
             import urllib.request
             with urllib.request.urlopen(f"{self.server_url}/peers?limit={limit}", timeout=5) as resp:

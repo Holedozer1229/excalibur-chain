@@ -4,6 +4,7 @@ set -euo pipefail
 REPO_DIR="/opt/excalibur-chain"
 DATA_DIR="/var/lib/excalibur"
 ENV_FILE="/etc/excalibur-node.env"
+BOOTSTRAP_ENV_FILE="/etc/excalibur-bootstrap.env"
 UNIT_DIR="/etc/systemd/system"
 
 if [[ "${EUID}" -ne 0 ]]; then
@@ -62,15 +63,26 @@ FORK_P2P_HOST=0.0.0.0
 FORK_P2P_PORT=9433
 FORK_P2P_ADVERTISE_HOST=$PUBLIC_IP
 FORK_P2P_SEEDS=$SEEDS
+FORK_BOOTSTRAP_URL=http://127.0.0.1:9440
 EXCAL_PROMETHEUS_HOST=127.0.0.1
 EXCAL_PROMETHEUS_PORT=9435
 EOF
 chmod 0640 "$ENV_FILE"
 chown root:excal "$ENV_FILE"
 
-cat > "$UNIT_DIR/excal-node.service" <<'EOF'
+if [[ ! -e "$BOOTSTRAP_ENV_FILE" ]]; then
+  cat > "$BOOTSTRAP_ENV_FILE" <<'EOF'
+EXCAL_SUPABASE_URL=
+EXCAL_SUPABASE_SERVICE_ROLE_KEY=
+EOF
+  chmod 0640 "$BOOTSTRAP_ENV_FILE"
+fi
+chmod 0640 "$BOOTSTRAP_ENV_FILE"
+chown root:excal "$BOOTSTRAP_ENV_FILE"
+
+cat > "$UNIT_DIR/excal-bootstrap.service" <<'EOF'
 [Unit]
-Description=AetherionEXCAL full node and P2P seed
+Description=AetherionEXCAL peer bootstrap registry
 After=network-online.target
 Wants=network-online.target
 
@@ -79,9 +91,34 @@ Type=simple
 User=excal
 Group=excal
 WorkingDirectory=/opt/excalibur-chain
+EnvironmentFile=/etc/excalibur-bootstrap.env
+ExecStart=/opt/excalibur-chain/.venv/bin/python -m sphinx_os.nexus.p2p_bootstrap_server --port 9440 --db /var/lib/excalibur/bootstrap.db
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/excalibur
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+cat > "$UNIT_DIR/excal-node.service" <<'EOF'
+[Unit]
+Description=AetherionEXCAL full node and P2P seed
+After=network-online.target excal-bootstrap.service
+Wants=network-online.target excal-bootstrap.service
+
+[Service]
+Type=simple
+User=excal
+Group=excal
+WorkingDirectory=/opt/excalibur-chain
 EnvironmentFile=/etc/excalibur-node.env
 ExecStart=/opt/excalibur-chain/.venv/bin/python /opt/excalibur-chain/fork_node.py
-Restart=on-failure
+Restart=always
 RestartSec=5
 NoNewPrivileges=true
 PrivateTmp=true
@@ -106,7 +143,7 @@ Group=excal
 WorkingDirectory=/opt/excalibur-chain
 EnvironmentFile=/etc/excalibur-node.env
 ExecStart=/opt/excalibur-chain/.venv/bin/python /opt/excalibur-chain/living_ledger.py --host 127.0.0.1 --port 9434 --rpc http://127.0.0.1:9432
-Restart=on-failure
+Restart=always
 RestartSec=5
 NoNewPrivileges=true
 PrivateTmp=true
@@ -118,10 +155,11 @@ WantedBy=multi-user.target
 EOF
 
 systemctl daemon-reload
-systemctl enable --now excal-node.service excal-living-ledger.service
-echo "Node and Living Ledger services installed."
+systemctl enable --now excal-bootstrap.service excal-node.service excal-living-ledger.service
+echo "Bootstrap, node, and Living Ledger services installed."
 echo "P2P:     TCP 9433 (open this port in the VM firewall/security list)"
+echo "Bootstrap: TCP 9440 (peer discovery; use a TLS reverse proxy for public DNS)"
 echo "RPC:     127.0.0.1:9432 (private)"
 echo "Ledger:  127.0.0.1:9434 (put a TLS reverse proxy in front for public web access)"
 echo "Metrics: 127.0.0.1:9435/metrics (private; scrape from a local Prometheus)"
-echo "Status:  systemctl status excal-node excal-living-ledger"
+echo "Status:  systemctl status excal-bootstrap excal-node excal-living-ledger"

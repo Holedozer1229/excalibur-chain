@@ -30,18 +30,40 @@ latency, and uptime on loopback port 9435.
    addresses, not DNS names. Use DNS separately for the public Ledger domain.
    To connect it to an existing peer, pass seed addresses as a second
    argument, for example `SEED_HOST:9433,OTHER_SEED:9433`.
-4. Allow inbound **TCP 9433 only for P2P** in both the cloud security list and
-   host firewall. Keep TCP 9432 private. The services are
-   `excal-node.service` and `excal-living-ledger.service`.
-5. To publish the explorer, configure Caddy or another TLS reverse proxy for
+4. The installer also enables `excal-bootstrap.service` on TCP 9440 and points
+   the local node at it. For direct peer discovery, allow inbound TCP 9440; for
+   a TLS reverse proxy, keep 9440 private and proxy the bootstrap hostname to
+   `127.0.0.1:9440`. The endpoint contains public peer metadata only. Keep TCP
+   9432 and the metrics port private. The services are
+   `excal-bootstrap.service`, `excal-node.service`, and
+   `excal-living-ledger.service`; systemd restarts them if they exit.
+5. To use Supabase as the shared peer directory, apply
+   `supabase/migrations/20261218000000_excal_peer_registry.sql` to the
+   **aetherion excal** project. Set `EXCAL_SUPABASE_URL` and
+   `EXCAL_SUPABASE_SERVICE_ROLE_KEY` in `/etc/excalibur-bootstrap.env` on the
+   bootstrap host only, then restart `excal-bootstrap.service`. The service-role
+   key must never be placed in a node, wallet, browser, or release build. Without
+   those settings, the bootstrap server uses its local SQLite peer store.
+6. Other nodes should set `FORK_BOOTSTRAP_URL` in their node environment to
+   this host's HTTPS bootstrap URL (for example,
+   `https://bootstrap.example.com`). A Caddy site can proxy that hostname with
+   `reverse_proxy 127.0.0.1:9440`. Do not point the setting at Supabase
+   directly: the node connects to the bootstrap API, which accesses Supabase
+   server-side. Supabase stores peer addresses only; each full node still
+   validates and stores its own chain.
+7. To publish the explorer, configure Caddy or another TLS reverse proxy for
    a domain to `127.0.0.1:9434`. An example Caddy site is in
    `deploy/linux/excal-ledger.Caddyfile.example`; allow inbound TCP 80/443 for
    certificate issuance and HTTPS.
 
-Check startup with `systemctl status excal-node excal-living-ledger` and
-`journalctl -u excal-node -f`. The public P2P address is written to
+Check startup with `systemctl status excal-bootstrap excal-node excal-living-ledger`
+and `journalctl -u excal-node -f`. The public P2P address is written to
 `/etc/excalibur-node.env`. Seed peers can be updated there, then activated
 with `sudo systemctl restart excal-node excal-living-ledger`.
+
+Supabase does not run the full node or keep its P2P sockets alive. Continuous
+node availability requires an always-on VM or equivalent service host; the
+systemd units above provide process restart and boot startup on that host.
 
 ## Prometheus monitoring
 
