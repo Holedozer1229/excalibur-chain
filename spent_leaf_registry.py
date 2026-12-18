@@ -16,6 +16,11 @@ from file_locks import exclusive_file_lock, fsync_directory
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 
+def pair_key(root: bytes, index: int) -> str:
+    """Return the stable string key for a Trifold root and leaf index."""
+    return f"{bytes(root).hex()}:{int(index)}"
+
+
 def extract_pairs(raw_tx: bytes):
     """Return one-time Trifold (root, index) pairs revealed by a tx."""
     from txpq import decode_witness
