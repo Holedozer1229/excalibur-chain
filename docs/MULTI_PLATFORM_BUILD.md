@@ -52,7 +52,7 @@ This script:
 5. Creates the installer via Inno Setup
 
 ### Output
-- `installer\AetherionEXCAL-Setup-3.0.0.exe`
+- `installer\AetherionEXCAL-SkyNet-Full-3.1.2.exe`
 
 ### Manual Build
 ```batch
@@ -85,7 +85,7 @@ This script:
 6. Builds the `.pkg` installer
 
 ### Output
-- `installer/AetherionEXCAL-Setup-3.0.0.pkg`
+- `installer/AetherionEXCAL-SkyNet-Full-3.1.2.pkg`
 
 ### Manual Build
 ```bash
@@ -93,7 +93,7 @@ pyinstaller --clean --windowed --name "AetherionEXCAL" excal_wallet.py
 productbuild --distribution installer/distribution.xml \
     --resources installer \
     --package-path dist \
-    installer/AetherionEXCAL-Setup-3.0.0.pkg
+    installer/AetherionEXCAL-SkyNet-Full-3.1.2.pkg
 ```
 
 ---
@@ -236,10 +236,11 @@ python kivy_wallet/main.py
 
 ## Version
 
-All platforms target version **3.0.0**.
+All platforms target version **3.1.2**.
 
 Update the version in these files when releasing:
 - `AetherionEXCAL-installer.iss` — `#define AppVersion`
 - `build-macos-installer.sh` — `APP_VERSION`
+- `build-ios.sh` — `APP_VERSION`
 - `buildozer.spec` — `version`
 - `build-ios.sh` — `APP_VERSION`

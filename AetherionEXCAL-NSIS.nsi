@@ -2,7 +2,7 @@ Unicode true
 !include "MUI2.nsh"
 
 !ifndef APP_VERSION
-  !define APP_VERSION "3.0.0"
+  !define APP_VERSION "3.1.2"
 !endif
 
 Name "AetherionEXCAL ${APP_VERSION}"

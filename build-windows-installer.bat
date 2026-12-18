@@ -19,7 +19,7 @@ setlocal enabledelayedexpansion
 
 echo ========================================
 echo   AetherionEXCAL Windows Installer Build
-echo   Version 3.0.0
+echo   Version 3.1.2
 echo ========================================
 echo.
 
@@ -118,11 +118,11 @@ if defined INNO_SETUP (
     echo   Installer built successfully!
     echo ========================================
     echo.
-    if exist "installer\AetherionEXCAL-Setup-3.0.0.exe" (
-        for %%I in ("installer\AetherionEXCAL-Setup-3.0.0.exe") do (
+    if exist "installer\AetherionEXCAL-SkyNet-Full-3.1.2.exe" (
+        for %%I in ("installer\AetherionEXCAL-SkyNet-Full-3.1.2.exe") do (
             echo Size: %%~zI bytes
         )
-        echo Location: installer\AetherionEXCAL-Setup-3.0.0.exe
+        echo Location: installer\AetherionEXCAL-SkyNet-Full-3.1.2.exe
     )
 ) else (
     echo WARNING: Inno Setup not found at default location.

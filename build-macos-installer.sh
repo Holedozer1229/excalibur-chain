@@ -1,21 +1,25 @@
 #!/bin/bash
 # AetherionEXCAL macOS Installer Package
-# Creates a .pkg installer that places the app in /Applications and creates a Dock alias.
+# Builds an unsigned architecture-specific .pkg for the combined wallet/node app.
+# Intel x86_64 builds may run on compatible Hackintosh systems, but that is not
+# an officially supported or certified platform.
 #
 # Usage:
-#   1. Build the app first: pyinstaller AetherionEXCAL.spec  (on macOS)
-#   2. Run this script: bash build-macos-installer.sh
+#   bash build-macos-installer.sh  (on macOS)
 #
-# This uses the standard macOS `productbuild` tool (Xcode Command Line Tools).
-# No third-party dependencies required.
+# Requires PyInstaller and the macOS `productbuild`/`pkgbuild` tools from
+# Xcode Command Line Tools. Signing and notarization are not performed.
 
 set -euo pipefail
 
+PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+cd "$PROJECT_DIR"
+
 APP_NAME="AetherionEXCAL"
-APP_VERSION="3.0.0"
+APP_VERSION="3.1.2"
+OUTPUT_BASENAME="AetherionEXCAL-SkyNet-Full-${APP_VERSION}"
 DIST_DIR="dist"
 INSTALLER_DIR="installer"
-APP_BUNDLE="${DIST_DIR}/${APP_NAME}.app"
 
 echo "========================================"
 echo "  ${APP_NAME} macOS Installer Builder"
@@ -35,12 +39,41 @@ if ! command -v productbuild &> /dev/null; then
     exit 1
 fi
 
-# ─── Step 2: Build the .app bundle if not already built ────────────────────
+if ! command -v pkgbuild &> /dev/null; then
+    echo "ERROR: pkgbuild not found. Install Xcode Command Line Tools."
+    exit 1
+fi
 
-if [[ ! -d "$APP_BUNDLE" ]]; then
-    echo ""
-    echo "Building ${APP_NAME}.app with PyInstaller..."
-    pyinstaller --clean --windowed --name "${APP_NAME}" \
+if ! command -v pyinstaller &> /dev/null; then
+    echo "ERROR: PyInstaller is not installed in this macOS Python environment."
+    exit 1
+fi
+
+MAC_ARCH="$(uname -m)"
+if [[ "$MAC_ARCH" != "x86_64" && "$MAC_ARCH" != "arm64" ]]; then
+    echo "ERROR: Unsupported macOS architecture: ${MAC_ARCH}"
+    exit 1
+fi
+
+mkdir -p "$INSTALLER_DIR"
+OUTPUT_PKG="${INSTALLER_DIR}/${OUTPUT_BASENAME}.pkg"
+if [[ -e "$OUTPUT_PKG" ]]; then
+    echo "ERROR: Refusing to overwrite existing installer: ${OUTPUT_PKG}"
+    exit 1
+fi
+
+WORK_DIR="$(mktemp -d "${INSTALLER_DIR}/skynet-build.XXXXXX")"
+trap 'rm -rf "$WORK_DIR"' EXIT
+APP_BUNDLE="${WORK_DIR}/${DIST_DIR}/${APP_NAME}.app"
+
+# ─── Step 2: Build a fresh .app bundle in isolated staging ─────────────────
+
+echo ""
+echo "Building ${APP_NAME}.app for ${MAC_ARCH} with PyInstaller..."
+pyinstaller --clean --windowed --name "${APP_NAME}" \
+        --distpath "${WORK_DIR}/${DIST_DIR}" \
+        --workpath "${WORK_DIR}/pyinstaller-build" \
+        --specpath "$WORK_DIR" \
         --add-data "sphinx_os:sphinx_os" \
         --hidden-import=sphinx_os.nexus.quantum_spacetime \
         --hidden-import=sphinx_os.nexus.conscious_consensus \
@@ -76,7 +109,6 @@ if [[ ! -d "$APP_BUNDLE" ]]; then
         --hidden-import=PySide6.QtCharts \
         --hidden-import=desktop_shortcut \
         excal_wallet.py
-fi
 
 if [[ ! -d "$APP_BUNDLE" ]]; then
     echo "ERROR: ${APP_NAME}.app not found in ${DIST_DIR}/"
@@ -86,68 +118,50 @@ fi
 
 echo "✓ Found ${APP_NAME}.app"
 
-# ─── Step 3: Create installer staging directory ────────────────────────────
+# ─── Step 3: Build a component package and isolated installer resources ────
 
-STAGING="${INSTALLER_DIR}/staging"
-rm -rf "$STAGING"
-mkdir -p "${STAGING}/Applications"
-cp -R "$APP_BUNDLE" "${STAGING}/Applications/"
+RESOURCES_DIR="${WORK_DIR}/resources"
+mkdir -p "$RESOURCES_DIR"
+cp "${PROJECT_DIR}/LICENSE" "${RESOURCES_DIR}/LICENSE"
+if [[ -f "${PROJECT_DIR}/installer-bg.png" ]]; then
+    cp "${PROJECT_DIR}/installer-bg.png" "$RESOURCES_DIR/installer-bg.png"
+fi
 
-echo "✓ Staged app bundle"
+COMPONENT_FILENAME="${OUTPUT_BASENAME}-component.pkg"
+COMPONENT_PKG="${WORK_DIR}/${COMPONENT_FILENAME}"
+pkgbuild \
+    --component "$APP_BUNDLE" \
+    --install-location /Applications \
+    --identifier com.aetherion.excal.suite \
+    --version "$APP_VERSION" \
+    "$COMPONENT_PKG"
 
-# ─── Step 4: Create postinstall script (creates Dock alias) ────────────────
+echo "✓ Built component package for ${MAC_ARCH}"
 
-POSTINSTALL="${INSTALLER_DIR}/postinstall"
-cat > "$POSTINSTALL" << 'POSTINSTALL_EOF'
-#!/bin/bash
-# Post-installation script for AetherionEXCAL
-# Creates a Dock alias and launches the app on first run
-
-APP_NAME="AetherionEXCAL"
-APP_PATH="/Applications/${APP_NAME}.app"
-
-# Create Dock alias by adding to Login Items (macOS 10.15+)
-# This is done via the app's first-run mechanism instead
-
-# Set proper permissions
-chmod -R 755 "$APP_PATH"
-
-# Create first-run marker removal (so desktop shortcut logic runs)
-rm -f "$HOME/.excal_wallet/.desktop_shortcuts_created"
-
-echo "AetherionEXCAL installed successfully to /Applications/"
-exit 0
-POSTINSTALL_EOF
-
-chmod +x "$POSTINSTALL"
-echo "✓ Created postinstall script"
-
-# ─── Step 5: Create distribution.xml ───────────────────────────────────────
-
-DISTRIBUTION="${INSTALLER_DIR}/distribution.xml"
+DISTRIBUTION="${WORK_DIR}/distribution.xml"
 cat > "$DISTRIBUTION" << DIST_EOF
 <?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="1">
-    <title>AetherionEXCAL ${APP_VERSION}</title>
+    <title>AetherionEXCAL SkyNet Full ${APP_VERSION}</title>
     <background file="installer-bg.png" scaling="proportional"/>
     <background-darkAqua file="installer-bg.png" scaling="proportional"/>
     <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
     <adminSettings allow-external-scripts="no"/>
-    
     <welcome file="welcome.html"/>
     <license file="LICENSE"/>
-    
-    <options customize="never" require-scripts="false" hostArchitectures="universal,x86_64,arm64"/>
-    
-    <pkg-ref id="com.aetherion.excal.wallet"/>
+    <options customize="never" require-scripts="false" hostArchitectures="${MAC_ARCH}"/>
+    <choices-outline><line choice="default"/></choices-outline>
+    <choice id="default"/>
+    <pkg-ref id="com.aetherion.excal.suite"/>
 </installer-gui-script>
+<pkg-ref id="com.aetherion.excal.suite" version="${APP_VERSION}" onConclusion="none">${COMPONENT_FILENAME}</pkg-ref>
 DIST_EOF
 
 echo "✓ Created distribution.xml"
 
-# ─── Step 6: Create welcome page ───────────────────────────────────────────
+# ─── Step 4: Create welcome page ───────────────────────────────────────────
 
-WELCOME="${INSTALLER_DIR}/welcome.html"
+WELCOME="${RESOURCES_DIR}/welcome.html"
 cat > "$WELCOME" << 'WELCOME_EOF'
 <!DOCTYPE html>
 <html>
@@ -198,15 +212,13 @@ cat > "$WELCOME" << 'WELCOME_EOF'
 </head>
 <body>
     <h1>AETHERION</h1>
-    <h2>EXCAL — Quantum Oracle P2P Wallet</h2>
-    <p>Welcome to the future of decentralized finance. Install AetherionEXCAL to access the SkyNet P2P network.</p>
+    <h2>AetherionEXCAL wallet and local node</h2>
+    <p>This installer packages the EXCAL wallet interface and node software. It does not deploy software to other operators or guarantee a live peer connection.</p>
     <ul class="features">
-        <li>Quantum-resistant FROST threshold signing</li>
-        <li>SkyNet P2P with EREPR protocol</li>
-        <li>BTC Taproot bridge &amp; atomic swaps</li>
-        <li>Knights of the Round Table governance</li>
-        <li>zkSync Era URUU bonding curve</li>
-        <li>CPU/GPU mining with stratum server</li>
+        <li>P2P sync requires reachable peers or an operational SkyNet beacon.</li>
+        <li>No peer seeds or production beacon endpoint are bundled as guaranteed services.</li>
+        <li>Trifold/PQH is experimental and has not been independently certified as quantum-resistant.</li>
+        <li>Review the included documentation before enabling network services.</li>
     </ul>
     <p style="margin-top: 30px; font-size: 12px; color: #6060A0;">
         www.aetherion-oracle.com
@@ -217,39 +229,25 @@ WELCOME_EOF
 
 echo "✓ Created welcome page"
 
-# ─── Step 7: Build the .pkg installer ──────────────────────────────────────
-
-OUTPUT_PKG="${INSTALLER_DIR}/${APP_NAME}-Setup-${APP_VERSION}.pkg"
+# ─── Step 5: Build the .pkg installer ──────────────────────────────────────
 
 productbuild \
     --distribution "$DISTRIBUTION" \
-    --resources "$INSTALLER_DIR" \
-    --package-path "$STAGING/Applications" \
-    --sign "-" \
-    "$OUTPUT_PKG" 2>/dev/null || \
-productbuild \
-    --distribution "$DISTRIBUTION" \
-    --resources "$INSTALLER_DIR" \
-    --package-path "$STAGING/Applications" \
+    --resources "$RESOURCES_DIR" \
+    --package-path "$WORK_DIR" \
     "$OUTPUT_PKG"
 
-if [[ -f "$OUTPUT_PKG" ]]; then
-    SIZE=$(du -h "$OUTPUT_PKG" | cut -f1)
-    echo ""
-    echo "========================================"
-    echo "  ✓ Installer built successfully!"
-    echo "  ${OUTPUT_PKG}"
-    echo "  Size: ${SIZE}"
-    echo "========================================"
-    echo ""
-    echo "To install: open ${OUTPUT_PKG}"
-    echo "The app will be placed in /Applications/"
-else
-    echo "ERROR: Failed to build installer"
+if [[ ! -s "$OUTPUT_PKG" ]]; then
+    echo "ERROR: Installer output is missing or empty: ${OUTPUT_PKG}"
     exit 1
 fi
 
-# ─── Step 8: Clean up staging ──────────────────────────────────────────────
-
-rm -rf "$STAGING"
-echo "✓ Cleaned up staging directory"
+SIZE=$(du -h "$OUTPUT_PKG" | cut -f1)
+echo ""
+echo "========================================"
+echo "  Installer built successfully"
+echo "  ${OUTPUT_PKG} (${MAC_ARCH})"
+echo "  Size: ${SIZE}"
+echo "  Unsigned; signing and notarization were not performed."
+echo "========================================"
+echo "Install with: open ${OUTPUT_PKG}"

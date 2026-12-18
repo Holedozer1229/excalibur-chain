@@ -22,7 +22,7 @@
 set -euo pipefail
 
 APP_NAME="AetherionEXCAL"
-APP_VERSION="3.0.0"
+APP_VERSION="3.1.2"
 BUNDLE_ID="org.aetherion.aetherionexcal"
 BUILD_MODE="${1:-simulator}"
 TOOLCHAIN_DIR="toolchain"

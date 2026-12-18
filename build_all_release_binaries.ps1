@@ -6,28 +6,22 @@ Write-Host "=============================================" -ForegroundColor Cyan
 Write-Host "  Building All AetherionEXCAL Release Binaries" -ForegroundColor Cyan
 Write-Host "=============================================" -ForegroundColor Cyan
 
-# 1. Main Wallet
-Write-Host "`n[1/5] Building AetherionEXCAL.exe (Main Wallet)..." -ForegroundColor Yellow
-& $python -m PyInstaller --clean --noconfirm AetherionEXCAL.spec
-if ($LASTEXITCODE -ne 0) { throw "Failed to build AetherionEXCAL.exe." }
+function Build-ReleaseExecutable {
+    param([string]$Name, [string]$Spec)
 
-# 2. SkyNet Beacon
-Write-Host "`n[2/5] Building AetherionEXCAL-Beacon.exe (SkyNet Beacon)..." -ForegroundColor Yellow
-& $python -m PyInstaller --clean --noconfirm AetherionEXCAL-Beacon.spec
-if ($LASTEXITCODE -ne 0) { throw "Failed to build AetherionEXCAL-Beacon.exe." }
+    Write-Host "`nBuilding $Name..." -ForegroundColor Yellow
+    & $python -m PyInstaller --clean --noconfirm $Spec
+    if ($LASTEXITCODE -ne 0) { throw "Failed to build $Name." }
+}
 
-# 3. Stratum Miner
-Write-Host "`n[3/5] Building AetherionEXCAL-StratumMiner.exe (Stratum Miner)..." -ForegroundColor Yellow
-& $python -m PyInstaller --clean --noconfirm AetherionEXCAL-StratumMiner.spec
-if ($LASTEXITCODE -ne 0) { throw "Failed to build AetherionEXCAL-StratumMiner.exe." }
+Build-ReleaseExecutable 'AetherionEXCAL.exe (main wallet and node)' 'AetherionEXCAL.spec'
+Build-ReleaseExecutable 'EXCAL-Wallet.exe' 'EXCAL-Wallet.spec'
+Build-ReleaseExecutable 'AetherionEXCAL-Beacon.exe (SkyNet Beacon)' 'AetherionEXCAL-Beacon.spec'
+Build-ReleaseExecutable 'AetherionEXCAL-StratumMiner.exe' 'AetherionEXCAL-StratumMiner.spec'
+Build-ReleaseExecutable 'AetherionEXCAL-P2P.exe' 'AetherionEXCAL-P2P.spec'
+Build-ReleaseExecutable 'AetherionEXCAL-AutonomousNode.exe' 'AetherionEXCAL-AutonomousNode.spec'
 
-# 4. P2P Client
-Write-Host "`n[4/5] Building AetherionEXCAL-P2P.exe (P2P Client)..." -ForegroundColor Yellow
-& $python -m PyInstaller --clean --noconfirm AetherionEXCAL-P2P.spec
-if ($LASTEXITCODE -ne 0) { throw "Failed to build AetherionEXCAL-P2P.exe." }
-
-# 5. Inno Setup Installer
-Write-Host "`n[5/5] Building Inno Setup Installer..." -ForegroundColor Yellow
+Write-Host "`nPreparing installer dependencies..." -ForegroundColor Yellow
 $prepareKubo = Join-Path $PSScriptRoot "prepare-kubo.ps1"
 & $prepareKubo
 if ($LASTEXITCODE -ne 0) {
@@ -45,10 +39,12 @@ if ($LASTEXITCODE -ne 0) {
 
 $artifacts = @(
     "dist\AetherionEXCAL.exe",
+    "dist\EXCAL-Wallet.exe",
     "dist\AetherionEXCAL-Beacon.exe",
     "dist\AetherionEXCAL-StratumMiner.exe",
     "dist\AetherionEXCAL-P2P.exe",
-    "installer\AetherionEXCAL-Setup-3.0.0.exe"
+    "dist\AetherionEXCAL-AutonomousNode.exe",
+    "installer\AetherionEXCAL-SkyNet-Full-3.1.2.exe"
 )
 foreach ($artifact in $artifacts) {
     if (-not (Test-Path $artifact) -or (Get-Item $artifact).Length -eq 0) {

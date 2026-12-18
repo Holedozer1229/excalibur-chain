@@ -2,7 +2,7 @@
 ; Inno Setup script — creates desktop icon, start menu shortcut, and installs all components
 
 #define AppName "AetherionEXCAL"
-#define AppVersion "3.1.0"
+#define AppVersion "3.1.2"
 #define AppPublisher "Aetherion Oracle"
 #define AppURL "https://www.aetherion-oracle.com"
 #define AppExeName "AetherionEXCAL.exe"
@@ -17,7 +17,7 @@ AppUpdatesURL={#AppURL}
 DefaultDirName={autopf}\AetherionEXCAL
 DefaultGroupName={#AppName}
 OutputDir=installer
-OutputBaseFilename=AetherionEXCAL-InnoSetup-{#AppVersion}
+OutputBaseFilename=AetherionEXCAL-SkyNet-Full-{#AppVersion}
 Compression=lzma2/max
 SolidCompression=yes
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -36,6 +36,7 @@ Name: "ipfsautostart"; Description: "Start the local IPFS daemon when I sign in"
 
 [Files]
 Source: "dist\AetherionEXCAL.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "dist\EXCAL-Wallet.exe"; DestDir: "{app}"; Flags: ignoreversion; Components:wallet
 Source: "assets\aetherion-logo.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "dist\AetherionEXCAL-Beacon.exe"; DestDir: "{app}"; Flags: ignoreversion; Components:beacon
 Source: "dist\AetherionEXCAL-StratumMiner.exe"; DestDir: "{app}"; Flags: ignoreversion; Components:miner
@@ -49,11 +50,15 @@ Source: "Start-IPFS.ps1"; DestDir: "{app}"; Flags: ignoreversion; Components: ip
 Source: "start-beacon.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "LICENSE"; DestDir: "{app}"; Flags: ignoreversion; Components:docs
+Source: "docs\SKYNET_NODE.md"; DestDir: "{app}\docs"; Flags: ignoreversion; Components:docs
+Source: "excalibur_wallet\README.md"; DestDir: "{app}\docs"; DestName: "EXCAL-Wallet-README.md"; Flags: ignoreversion; Components:docs
 
 [Icons]
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; IconFilename: "{app}\aetherion-logo.ico"; Tasks: desktopicon
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"; IconFilename: "{app}\aetherion-logo.ico"; Tasks: quicklaunchicon
+Name: "{group}\EXCAL-Wallet"; Filename: "{app}\EXCAL-Wallet.exe"; Tasks: quicklaunchicon; Components:wallet
 Name: "{group}\SkyNet Beacon"; Filename: "{app}\AetherionEXCAL-Beacon.exe"; Tasks: quicklaunchicon; Components:beacon
+Name: "{group}\P2P Client"; Filename: "{app}\AetherionEXCAL-P2P.exe"; Tasks: quicklaunchicon; Components:p2p
 Name: "{group}\Stratum Miner"; Filename: "{app}\AetherionEXCAL-StratumMiner.exe"; Tasks: quicklaunchicon; Components:miner
 Name: "{group}\Autonomous Node"; Filename: "{app}\AetherionEXCAL-AutonomousNode.exe"; Tasks: quicklaunchicon; Components:autonomous
 Name: "{group}\Start Local IPFS Node"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ""{app}\Start-IPFS.ps1"""; Components: ipfs
@@ -73,6 +78,7 @@ Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile
 
 [Components]
 Name: "main"; Description: "AetherionEXCAL Core (PQH Wallet, BTC-EXCAL Atomic Swaps, Living Chain, Quantum Oracle)"; Types: custom full; Flags: fixed
+Name: "wallet"; Description: "EXCAL-Wallet standalone application"; Types: full
 Name: "ipfs"; Description: "Local IPFS Node (localhost API; pin and serve content)"; Types: full
 Name: "beacon"; Description: "SkyNet Beacon (always-on P2P node)"; Types: full
 Name: "miner"; Description: "Stratum Miner (CPU/GPU mining)"; Types: full

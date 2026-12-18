@@ -8,7 +8,7 @@ source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,txt,json,jsonl,md
 
 # Versioning
-version = 3.0.0
+version = 3.1.2
 url = https://www.aetherion-oracle.com
 author = Aetherion Oracle
 
