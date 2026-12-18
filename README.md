@@ -39,13 +39,13 @@ Nothing here asks to be believed. Each claim has a check you can run:
 1. **The chain is real and anchored to Bitcoin.** `python3 genealogy_verify.py` walks every header from the Bitcoin 968,698 anchor to the tip and checks every difficulty transition and every AuxPoW attachment. Latest run, 2026-11-14: **47,302 headers, ALL CHECKS PASS, 144.4 s.** Checkpoint: `genealogy_checkpoint.json`.
 2. **The work is real.** Fork-native proof-of-work since the anchor: **1,910,560,442,042 hashes** (31,836 self-PoW blocks + 15,465 AuxPoW blocks, 18,304 accepted under the consensus grace rule) — replicated exactly by the verifier.
 3. **The post-quantum locks are live, not promised.** The first PQH spend is on-chain (blocks 25,272 / 25,274). The Trifold lineage is on-chain too: fork block 25,344 carries a hash-only signature over the byte-exact Bitcoin genesis header; block 25,351 signs 25,344's header. The verifier re-checked both test vectors against the live chain on 2026-11-14: both match.
-4. **The sale is funded on-chain.** The three lots below are locked on the fork — check the funding transactions in `self-serve/lots/`.
+4. **The legacy lots have historical on-chain records.** New funding is paused; the records in `self-serve/lots/` do not establish current availability.
 5. **The token is on-chain.** URUU lives on zkSync Era: contract [`0x5B6C9d85465Cc6FFe84039183872239657D90208`](https://explorer.zksync.io/address/0x5B6C9d85465Cc6FFe84039183872239657D90208), name "Camelot Excalibur URUU", total supply exactly **100,000,000** (verified against the Era RPC, 2026-11-14).
 6. **The people are reachable.** Nostr: `npub17mnpcfdwfxh9ld2z4629jpne57pshdmlnfx03xwlam5j84nywhcqapnt6d` (12 notes; #12 is the Dr. Time announcement). Offer threads: issues [#2](https://github.com/Holedozer1229/excalibur-chain/issues/2), [#3](https://github.com/Holedozer1229/excalibur-chain/issues/3), [#4](https://github.com/Holedozer1229/excalibur-chain/issues/4).
 
-## The first sale — 1 EXCAL = 1 BTC, funded on-chain
+## Legacy BTC/EXCAL lots: new funding paused
 
-Three lots are locked on the fork right now. First funded HTLC wins; later fundings refund after the timeout. No DMs, no trust, just code.
+Do not send BTC for these lots. The original terms below are historical, not current offers or a market price.
 
 | Lot | Locked | Fork block | Funding tx |
 | --- | --- | --- | --- |
@@ -53,7 +53,7 @@ Three lots are locked on the fork right now. First funded HTLC wins; later fundi
 | 1,000 EXCAL — you name the price | 1,000 EXCAL | 42,899 | `4873ebb3a40b83f2401266587aba9f73bf837dd51349e07029b06819fcccfc95` |
 | 0.001 EXCAL pilot = 0.001 BTC | 0.001 EXCAL | 43,571 | `6ee1f5da1aaa83c0652603a3f2f07018603b8d1d32b7fda26edfa500b0e1c439` |
 
-The locks are QHTLC — hash-based, quantum-resistant Trifold signatures, not ECDSA. The self-serve kit (`self-serve/`) builds your BTC HTLC funding transaction; the watcher verifies your funding and publishes your encrypted claim seed. The signal address is published on the [offer page](https://holedozer1229.github.io/excalibur-chain/).
+These legacy lots are not trustless atomic swaps. Once the maker claims BTC, the buyer cannot refund that BTC output, and claiming EXCAL also requires the delivered claim seed. See [help for existing funding](self-serve/README.md#existing-funding-claim-or-refund).
 
 ## Architecture in plain words
 
