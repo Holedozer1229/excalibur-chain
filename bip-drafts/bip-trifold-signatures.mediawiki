@@ -6,7 +6,7 @@
   Status: Draft
   Type: Specification
   Assigned: ?
-  License: BSD-3-Clause
+  License: BSD-2-Clause
 </pre>
 
 ==Abstract==
