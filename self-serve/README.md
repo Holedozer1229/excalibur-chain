@@ -1,16 +1,22 @@
 # 1,000 EXCAL, 1 EXCAL and 0.001 EXCAL for BTC — self-serve hash-locked swaps (no messaging)
 
+> **Legacy lots superseded (2026-12-19):** the original November lots (refund
+> timeouts 62898/62899/63557) are no longer current offers — do not fund BTC
+> against them. The lots below are the December 19 reissue (block 62240,
+> timeout 82235). If you already funded a legacy lot, claim/refund help is in
+> the safety notes below; post your funding txid on the lot's issue thread.
+
 **The offers:** 1,000 EXCAL for whatever BTC you offer — you name the price. 1 EXCAL for exactly 1 BTC (1:1). 0.001 EXCAL for exactly 0.001 BTC (1:1) — the micro pilot. Three lots, same flow — pick one with `--lot 1k` (the default), `--lot 1excal`, or `--lot pilot001`.
 
 The 1,000 EXCAL lot is already committed: funding tx
-`4873ebb3a40b83f2401266587aba9f73bf837dd51349e07029b06819fcccfc95`
-is **confirmed on the Excalibur fork in block 42899** — exactly 1,000
+`781eb42849a1395b0751710c41d9cfab534f4347c92623e8ec595a5a752a7e3b`
+is **confirmed on the Excalibur fork in block 62240 (2026-12-19 reissue; refund timeout 82235)** — exactly 1,000
 EXCAL locked in a quantum-resistant QHTLC. The 1 EXCAL lot is committed
-too: funding tx `449fb35dafc7dc8f40faca892845730725961840b0fb945fa8b88b4e902287f1`
-is **confirmed on the Excalibur fork in block 42900** — exactly 1 EXCAL
+too: funding tx `126c3d0a24ec8f4e8f370f2baccd3908db52fe32c27b8a09504e8ecd82a9ae38`
+is **confirmed on the Excalibur fork in block 62240 (2026-12-19 reissue; refund timeout 82235)** — exactly 1 EXCAL
 locked. The 0.001 EXCAL pilot lot is committed too: funding tx
-`6ee1f5da1aaa83c0652603a3f2f07018603b8d1d32b7fda26edfa500b0e1c439`
-is **confirmed on the Excalibur fork in block 43571** — exactly 0.001
+`d4edeb13ad7d9d799c490163957d132db80c7ebda3cf68f64b1c70de039bcd83`
+is **confirmed on the Excalibur fork in block 62240 (2026-12-19 reissue; refund timeout 82235)** — exactly 0.001
 EXCAL locked. You can verify any lock on the fork chain yourself before
 you fund anything.
 
@@ -35,12 +41,12 @@ Per lot, in `lots/1k.json`, `lots/1excal.json` and `lots/pilot001.json` (the scr
 
 | Item | 1,000 EXCAL lot | 1 EXCAL lot | 0.001 EXCAL pilot lot |
 |---|---|---|---|
-| Funding txid | `4873ebb3…` (fork block 42899) | `449fb35d…` (fork block 42900) | `6ee1f5da…` (fork block 43571) |
-| QHTLC lock | `04522033…` | `04584460…` | `04e1f59c…` |
-| Secret hash (SHA256) | `d1baf924…` | `95d706ed…` | `59db7d74…` |
-| Claim root | `91f33e7f…` | `1f4a1780…` | `1efd23e3…` |
-| Refund root | `9471855e…` | `749c23e1…` | `66df77c5…` |
-| EXCAL refund timeout | fork height 62898 | fork height 62899 | fork height 63557 |
+| Funding txid | `781eb428…` (fork block 62240) | `126c3d0a…` (fork block 62240) | `d4edeb13…` (fork block 62240) |
+| QHTLC lock | `041f6974…` | `04934f01…` | `0426d5d7…` |
+| Secret hash (SHA256) | `43b0f252…` | `a9b70cff…` | `f698283e…` |
+| Claim root | `3b40cf39…` | `bd74bd1d…` | `ba8a6472…` |
+| Refund root | `7d88c677…` | `42a9bdf6…` | `dcfd683d…` |
+| EXCAL refund timeout | fork height 82235 | fork height 82235 | fork height 82235 |
 | OP_RETURN tag | `EXCAL1K` | `EXCAL1` | `EXCALPILOT` |
 | GitHub issue | #2 | #3 | #4 |
 
@@ -131,7 +137,7 @@ destination address (minus a 10,000-sword fee).
   not fund — your BTC would sit locked for 144 blocks and refund.
 - **Claim promptly.** After the secret appears, claim the EXCAL right
   away. If you never claim, the EXCAL stays locked until fork height
-  62898, when Lux can refund it — and your BTC is already gone.
+  82235, when Lux can refund it — and your BTC is already gone.
 - **Keep `delivery_key.txt` safe.** Lose it and you cannot decrypt the
   claim seed; without the seed you cannot claim the EXCAL.
 - **The claim seed is never published raw.** Anyone telling you to send
