@@ -16,6 +16,16 @@ from file_locks import exclusive_file_lock, fsync_directory
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 
+def pair_key(root, index) -> str:
+    """Canonical string key for a one-time Trifold (root, index) pair.
+
+    Format is "<root_hex>:<index>" — chainstate splits it back with
+    rsplit(":", 1). Root may be bytes or a hex string.
+    """
+    root_hex = root.hex() if isinstance(root, (bytes, bytearray)) else str(root)
+    return f"{root_hex.lower()}:{int(index)}"
+
+
 def extract_pairs(raw_tx: bytes):
     """Return one-time Trifold (root, index) pairs revealed by a tx."""
     from txpq import decode_witness
