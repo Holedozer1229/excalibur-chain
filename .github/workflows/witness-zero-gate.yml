@@ -1,0 +1,18 @@
+name: witness-zero-gate
+on:
+  push:
+    paths: ["witness-zero/**", ".github/workflows/witness-zero-gate.yml"]
+  pull_request:
+    paths: ["witness-zero/**", ".github/workflows/witness-zero-gate.yml"]
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: witness-zero
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Build artifact and manifest
+        run: bash scripts/build.sh
+      - name: Release gate, tamper matrix, RO smoke
+        run: FAIL_ON_SKIP=1 SUMMARY_JSON_PATH=build/tamper-summary.json bash scripts/ci_release_gate.sh all

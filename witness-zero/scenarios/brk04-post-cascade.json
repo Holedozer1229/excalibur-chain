@@ -1,0 +1,93 @@
+{
+  "schema_version": "brk04-sim-v1",
+  "scenario_id": "BRK-04",
+  "phase": "post_cascade_recompute",
+  "turn": 3,
+  "shard_state": {
+    "format": "GLVC32",
+    "manifest_version": "v14",
+    "cache_cap_slots": 4,
+    "audit_debt_threshold": 5,
+    "channels": {
+      "north": {
+        "owner": "pinners",
+        "status": "legacy_pinned",
+        "root": "v14"
+      },
+      "south": {
+        "owner": "pinners",
+        "status": "legacy_pinned",
+        "root": "v14"
+      },
+      "mirror": {
+        "owner": "folded",
+        "status": "amber_stalled",
+        "fault": "mask_popcount_desync"
+      }
+    }
+  },
+  "payoff_axes": [
+    "pinners",
+    "walkers",
+    "folded",
+    "unmapped"
+  ],
+  "regimes": [
+    {
+      "id": "regime_1_escrow_truce",
+      "label": "Hold Canon + Escrow Receipt + Recompute + Null-Mask Slip",
+      "payoffs": {
+        "pinners": 3,
+        "walkers": 4,
+        "folded": 1,
+        "unmapped": 3
+      }
+    },
+    {
+      "id": "regime_2_root_rotation_breakout",
+      "label": "Rotate Root (v15) + Subpoena Gate + Recompute + Null-Mask Slip",
+      "payoffs": {
+        "pinners": -2,
+        "walkers": 3,
+        "folded": 2,
+        "unmapped": 4
+      }
+    },
+    {
+      "id": "regime_3_physical_boom",
+      "label": "Physical Boom Ban + Spot Tally + Salvage Bribe + Barge-Lee Draft",
+      "payoffs": {
+        "pinners": 2,
+        "walkers": 2,
+        "folded": 2,
+        "unmapped": -3
+      }
+    },
+    {
+      "id": "regime_4_eviction_trap",
+      "label": "Hold Canon + Decoy Chase + Speculative Evict + Decoy Tip",
+      "payoffs": {
+        "pinners": 1,
+        "walkers": -3,
+        "folded": -2,
+        "unmapped": 1
+      }
+    },
+    {
+      "id": "regime_5_audit_deadlock",
+      "label": "Rotate Root (v15) + Full Audit + No Recompute + Open Slip",
+      "payoffs": {
+        "pinners": -3,
+        "walkers": -1,
+        "folded": -4,
+        "unmapped": 2
+      }
+    }
+  ],
+  "runner_constraints": {
+    "do_not_hard_prune_actions": [
+      "rotate_root_v15",
+      "speculative_evict"
+    ]
+  }
+}

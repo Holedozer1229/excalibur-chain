@@ -1,18 +1,18 @@
 {
  "ask_sats": 100000000,
- "claim_root": "1f4a1780152c0b5cba2c315a1fc2e034547048dee7896531cef9fc5c45b4d7e9",
- "descriptor": "95d706ed8b3397cfbcefabd827a58b5d24dac1d63308cb74171549f7ce75d2941f4a1780152c0b5cba2c315a1fc2e034547048dee7896531cef9fc5c45b4d7e9749c23e1c5574b0c1bde289a72b4c01af35b261542b1802a4429d67f4d10cde10000f5b3",
- "funding_block": 42900,
- "funding_txid": "449fb35dafc7dc8f40faca892845730725961840b0fb945fa8b88b4e902287f1",
+ "claim_root": "bd74bd1de54d6bd034ccdab6c49550473679e469e25590eac3fdd09ae09d570c",
+ "descriptor": "a9b70cff663da2f1a0982e634f32d6d5cd0d88f5eac945906527948a627204d8bd74bd1de54d6bd034ccdab6c49550473679e469e25590eac3fdd09ae09d570c42a9bdf671a9f99c8f47fb38baa9847b40de0a5f6aa7f0c087c12f79292c0a9e0001413b",
+ "funding_block": 62240,
+ "funding_txid": "126c3d0a24ec8f4e8f370f2baccd3908db52fe32c27b8a09504e8ecd82a9ae38",
  "issue": 3,
  "label": "1 EXCAL",
- "lock": "04584460868d15769e5cefba276dc43709e904258f",
+ "lock": "04934f01fa03614d33a461602669f40f80ed109282",
  "locked_excal": 1,
  "locked_swords": 100000000,
  "lot": "1excal",
- "offer_dir": "excal-1-excal-offer-2026-11-10",
- "refund_root": "749c23e1c5574b0c1bde289a72b4c01af35b261542b1802a4429d67f4d10cde1",
- "secret_hash": "95d706ed8b3397cfbcefabd827a58b5d24dac1d63308cb74171549f7ce75d294",
+ "offer_dir": "excal-1-excal-offer-2026-12-19",
+ "refund_root": "42a9bdf671a9f99c8f47fb38baa9847b40de0a5f6aa7f0c087c12f79292c0a9e",
+ "secret_hash": "a9b70cff663da2f1a0982e634f32d6d5cd0d88f5eac945906527948a627204d8",
  "tag": "EXCAL1",
- "timeout": 62899
+ "timeout": 82235
 }

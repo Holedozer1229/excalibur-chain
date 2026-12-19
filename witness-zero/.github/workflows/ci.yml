@@ -1,0 +1,11 @@
+name: witness-zero-gate
+on: [push, pull_request]
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Build artifact and manifest
+        run: bash scripts/build.sh
+      - name: Release gate, tamper matrix, RO smoke
+        run: FAIL_ON_SKIP=1 SUMMARY_JSON_PATH=build/tamper-summary.json bash scripts/ci_release_gate.sh all

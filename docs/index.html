@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>EXCAL &mdash; 1 EXCAL = 1 BTC. No DMs. No trust. Just code.</title>
+<title>EXCAL &mdash; 1 EXCAL = 1 BTC. Hash-locked lots, honest terms.</title>
 <style>
   body { background:#0b0b0f; color:#e8e8ec; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; max-width:820px; margin:0 auto; padding:32px 20px 64px; line-height:1.55; }
   h1 { font-size:2em; margin:0 0 8px; }
@@ -30,9 +30,13 @@
   <h1>EXCAL &mdash; 1 EXCAL = 1 BTC</h1>
   <p class="tagline">EXCAL is the coin of the Excalibur fork &mdash; the first hard fork to
   rebuild Bitcoin&rsquo;s locks from scratch: opcode-free and quantum-resistant.
-  All three lots below are funded on-chain right now. First funded HTLC wins.</p>
+  All three lots below were reissued and funded on-chain on 2026-12-19 (fork block
+  62,240, refund timeout 82,235). First funded HTLC wins. <b>Read the settlement
+  disclosure before funding:</b> these are hash-locked, counterparty-dependent
+  exchanges, not trustless atomic swaps.</p>
   <p class="nav">
     <a href="https://github.com/Holedozer1229/excalibur-chain">Repo</a>
+    <a href="explorer.html">Block explorer</a>
     <a href="oneshot.html">ONE SHOT tracker</a>
     <a href="drtime.html">Dr. Time record</a>
     <a href="skynet-node.html">SkyNet node</a>
@@ -41,10 +45,15 @@
   <a class="cta" href="https://github.com/Holedozer1229/excalibur-chain/tree/master/self-serve">Get the self-serve kit</a>
 
   <div class="status">
-    <b>Live chain, verified 2026-11-14:</b> tip height 47,233 &middot; 47,234 headers
-    walked from the Bitcoin-968,698 anchor &middot; 31,836 self-PoW + 15,397 AuxPoW
-    blocks &middot; fork-native work 1.91 &times; 10<sup>12</sup> hashes &middot;
-    reference verifier verdict: <b>ALL CHECKS PASS</b> (73.8 s).
+    <b>Live chain, verified 2026-12-19:</b> tip height 62,730 and mining
+    (~60-second blocks, AuxPoW merge-mined). KNOT hash-only locks are live
+    (activated at height 51,570 on 2026-11-28; new coinbases pay into KNOT
+    locks, and 145,449.08 EXCAL was swept into KNOT/PQH hash-only locks in
+    blocks 62,316&ndash;62,326 on 2026-12-19, leaving zero exposed miner PKH).
+    <b>Legacy lots warning:</b> the original November lots (refund timeouts
+    62,898 / 62,899 / 63,557) are superseded &mdash; do not fund BTC against
+    them. Only the December 19 lots below (timeout 82,235) are current offers.
+    Existing funders: claim/refund help is in the self-serve README.
   </div>
 
   <!-- ONESHOT-BANNER: re-add after any regenerate from lots JSON -->
@@ -59,13 +68,14 @@
       <h2>1 EXCAL &mdash; exactly 1 BTC</h2>
       <dl>
         <dt>Locked</dt><dd>1 EXCAL</dd>
-        <dt>Funding tx</dt><dd class="mono">449fb35dafc7dc8f40faca892845730725961840b0fb945fa8b88b4e902287f1</dd>
-        <dt>Confirmed</dt><dd>fork block 42,900</dd>
-        <dt>QHTLC lock</dt><dd class="mono">04584460868d15769e5cefba276dc43709e904258f</dd>
-        <dt>Secret hash (SHA256)</dt><dd class="mono">95d706ed8b3397cfbcefabd827a58b5d24dac1d63308cb74171549f7ce75d294</dd>
-        <dt>Claim root</dt><dd class="mono">1f4a1780152c0b5cba2c315a1fc2e034547048dee7896531cef9fc5c45b4d7e9</dd>
-        <dt>Refund root</dt><dd class="mono">749c23e1c5574b0c1bde289a72b4c01af35b261542b1802a4429d67f4d10cde1</dd>
-        <dt>Refund timeout</dt><dd>fork height 62,899</dd>
+        <dt>Funding tx</dt><dd class="mono">126c3d0a24ec8f4e8f370f2baccd3908db52fe32c27b8a09504e8ecd82a9ae38</dd>
+        <dt>Confirmed</dt><dd>fork block 62,240 (2026-12-19 reissue)</dd>
+        <dt>Funding UTXO</dt><dd>vout 0 of the funding tx above</dd>
+        <dt>QHTLC lock</dt><dd class="mono">04934f01fa03614d33a461602669f40f80ed109282</dd>
+        <dt>Secret hash (SHA256)</dt><dd class="mono">a9b70cff663da2f1a0982e634f32d6d5cd0d88f5eac945906527948a627204d8</dd>
+        <dt>Claim root</dt><dd class="mono">bd74bd1de54d6bd034ccdab6c49550473679e469e25590eac3fdd09ae09d570c</dd>
+        <dt>Refund root</dt><dd class="mono">42a9bdf671a9f99c8f47fb38baa9847b40de0a5f6aa7f0c087c12f79292c0a9e</dd>
+        <dt>Refund timeout</dt><dd>fork height 82,235</dd>
         <dt>Offer thread</dt><dd><a href="https://github.com/Holedozer1229/excalibur-chain/issues/3">GitHub issue #3</a></dd>
       </dl>
     </section>
@@ -74,13 +84,14 @@
       <h2>1,000 EXCAL &mdash; you name the price</h2>
       <dl>
         <dt>Locked</dt><dd>1,000 EXCAL</dd>
-        <dt>Funding tx</dt><dd class="mono">4873ebb3a40b83f2401266587aba9f73bf837dd51349e07029b06819fcccfc95</dd>
-        <dt>Confirmed</dt><dd>fork block 42,899</dd>
-        <dt>QHTLC lock</dt><dd class="mono">045220338521d9905441244e566634f227b72bbb92</dd>
-        <dt>Secret hash (SHA256)</dt><dd class="mono">d1baf924987ec0b2c4885f31b62abecf46919b113d2f0f3b9de83156c8564663</dd>
-        <dt>Claim root</dt><dd class="mono">91f33e7fe8f40b990da7f0911e9ae1ef8292273ce673d8965101ff1da1238d58</dd>
-        <dt>Refund root</dt><dd class="mono">9471855e1524e76ca41030b9137532bf5ca903c60e9744de33fa9b5488fbb791</dd>
-        <dt>Refund timeout</dt><dd>fork height 62,898</dd>
+        <dt>Funding tx</dt><dd class="mono">781eb42849a1395b0751710c41d9cfab534f4347c92623e8ec595a5a752a7e3b</dd>
+        <dt>Confirmed</dt><dd>fork block 62,240 (2026-12-19 reissue)</dd>
+        <dt>Funding UTXO</dt><dd>vout 0 of the funding tx above</dd>
+        <dt>QHTLC lock</dt><dd class="mono">041f6974f31388773408973dee331db80d9dd77a13</dd>
+        <dt>Secret hash (SHA256)</dt><dd class="mono">43b0f252f9468ec2e6f82b6e8faaffa22ab314e2ad2cf0cf0a9d402433f18e36</dd>
+        <dt>Claim root</dt><dd class="mono">3b40cf39aa1545ea0bace57c8876db7edd46ca4b3a7809eb2e53ecc77282ebea</dd>
+        <dt>Refund root</dt><dd class="mono">7d88c677b43323838c6caffa53df7a6d1699a0f610d8d165639680525121befd</dd>
+        <dt>Refund timeout</dt><dd>fork height 82,235</dd>
         <dt>Offer thread</dt><dd><a href="https://github.com/Holedozer1229/excalibur-chain/issues/2">GitHub issue #2</a></dd>
       </dl>
     </section>
@@ -89,29 +100,120 @@
       <h2>0.001 EXCAL pilot &mdash; exactly 0.001 BTC</h2>
       <dl>
         <dt>Locked</dt><dd>0.001 EXCAL</dd>
-        <dt>Funding tx</dt><dd class="mono">6ee1f5da1aaa83c0652603a3f2f07018603b8d1d32b7fda26edfa500b0e1c439</dd>
-        <dt>Confirmed</dt><dd>fork block 43,571</dd>
-        <dt>QHTLC lock</dt><dd class="mono">04e1f59c409dbdf7aff0ded74513a608a7d1943b63</dd>
-        <dt>Secret hash (SHA256)</dt><dd class="mono">59db7d74824126b4a8d6e9290c3afa36ec6d230442658767187db487a1c77601</dd>
-        <dt>Claim root</dt><dd class="mono">1efd23e36b3fb58f00999b9e60eb9d6a91434f8b384263ff61ccbde95265f7fd</dd>
-        <dt>Refund root</dt><dd class="mono">66df77c5745c22139e6efc8c15f17663fceb42d8dff7e8be96a5bfed4db3b5cc</dd>
-        <dt>Refund timeout</dt><dd>fork height 63,557</dd>
+        <dt>Funding tx</dt><dd class="mono">d4edeb13ad7d9d799c490163957d132db80c7ebda3cf68f64b1c70de039bcd83</dd>
+        <dt>Confirmed</dt><dd>fork block 62,240 (2026-12-19 reissue)</dd>
+        <dt>Funding UTXO</dt><dd>vout 0 of the funding tx above</dd>
+        <dt>QHTLC lock</dt><dd class="mono">0426d5d7febe3e479347ef7f716b12b6aa2ac7a373</dd>
+        <dt>Secret hash (SHA256)</dt><dd class="mono">f698283e77b5fdb4f9767a8f5a617bb0426e34a3d1c9c62d63c23683510a4afa</dd>
+        <dt>Claim root</dt><dd class="mono">ba8a64728f4b8182efbd98211071757c114d345a78ec56694a7c0599fea5d5c3</dd>
+        <dt>Refund root</dt><dd class="mono">dcfd683dffc9695ba3e4197e2449742270430f2c20928b492cb3bf7ebb0b234b</dd>
+        <dt>Refund timeout</dt><dd>fork height 82,235</dd>
         <dt>Offer thread</dt><dd><a href="https://github.com/Holedozer1229/excalibur-chain/issues/4">GitHub issue #4</a></dd>
       </dl>
     </section>
-  <h2>How it works &mdash; no DMs, no trust, just code</h2>
+  <h2>How it works &mdash; read the settlement model first</h2>
+  <p><b>These lots are hash-locked, counterparty-dependent exchanges, not
+  trustless atomic swaps.</b> The maker locked the EXCAL first, in a QHTLC lock.
+  You lock the BTC second, in a P2WSH HTLC with the same secret hash. The maker
+  claims your BTC first &mdash; the secret appears on-chain &mdash; and you must then
+  claim the EXCAL yourself, promptly, using that secret plus the delivered claim
+  seed. <b>Once the maker has claimed your BTC, it is not refundable.</b> If you
+  never claim the EXCAL, your BTC is already gone and the EXCAL refunds to the
+  maker at fork height 82,235. Your BTC is refundable only if the maker never
+  claims it before your BTC HTLC timeout (BTC tip + 144 blocks, ~24h; the
+  watcher does not yet verify a minimum post-confirmation refund window, so do
+  not rely on ~24h as guaranteed). Only fund if you understand and accept this
+  order of settlement.</p>
   <ol>
-    <li>Run the kit (<a href="https://github.com/Holedozer1229/excalibur-chain/tree/master/self-serve">self-serve/</a>): it builds your BTC HTLC funding transaction. 1 EXCAL lot takes exactly 100,000,000 sats; the 1,000 EXCAL lot takes any amount you choose; the 0.001 EXCAL pilot takes exactly 100,000 sats.</li>
-    <li>Sign in your own wallet and broadcast. Your funding carries a 1,000-sat signal and an OP_RETURN tag (<span class="mono">EXCAL1</span> or <span class="mono">EXCAL1K</span>) with your delivery key.</li>
-    <li>The watcher verifies your funding and publishes your encrypted claim seed. Decrypt it, take the secret from the BTC claim, and claim your EXCAL on the fork. If anything goes wrong, your BTC refunds to you after the timeout.</li>
+    <li><b>Build the BTC leg with the self-serve kit.</b> Run from the kit&rsquo;s
+    <span class="mono">self-serve/</span> directory. The kit&rsquo;s
+    <span class="mono">taker_htlc.py</span> builds your BTC HTLC funding PSBT and adds the
+    1,000-sat signal plus the OP_RETURN tag the watcher keys on. The wallet&rsquo;s
+    <span class="mono">btc-htlc lock</span> builds the same HTLC but without the signal, so the
+    watcher would never see it &mdash; use the kit for this step on these lots:
+    <br><span class="mono">python3 taker_htlc.py --lot 1excal --amount 100000000 --utxo TXID:VOUT --refund-pubkey YOUR_COMPRESSED_PUBKEY --change-address bc1q... --btc-height CURRENT_BTC_TIP</span>
+    <br>Amounts: 1 EXCAL lot takes exactly 100,000,000 sats; the 1,000 EXCAL lot takes any amount you choose; the 0.001 EXCAL pilot takes exactly 100,000 sats. The HTLC timeout is the BTC tip + 144 blocks (~24h). The kit writes <span class="mono">funding.psbt</span> and <span class="mono">delivery_key.txt</span> (0600) &mdash; keep the delivery key, it decrypts your claim seed in step 5.</li>
+    <li><b>Sign, broadcast, and post the witness script.</b> Sign
+    <span class="mono">funding.psbt</span> in your own wallet and broadcast it &mdash; from your
+    wallet, or with the wallet CLI (from the repo root):
+    <span class="mono">python3 -m excalibur_wallet wallet broadcast --tx &lt;signed hex&gt; --network bitcoin --yes</span>
+    (BTC broadcast needs your Bitcoin node RPC.) Then post your funding txid and
+    witness-script hex as a comment on the lot&rsquo;s GitHub issue, so the watcher can
+    verify your funding. Get the witness script from the wallet with the lot&rsquo;s secret
+    hash, the maker&rsquo;s claim pubkey
+    <span class="mono">02e8311342cb7accd4edef31462fcda1ef56bfbf7d4f03d3c8872dbec9a1bba1b3</span>,
+    your refund pubkey, and the timeout:
+    <span class="mono">python3 -m excalibur_wallet wallet btc-htlc show --claim-pubkey 02e8311342cb7accd4edef31462fcda1ef56bfbf7d4f03d3c8872dbec9a1bba1b3 --refund-pubkey YOUR_COMPRESSED_PUBKEY --secret-hash &lt;lot secret hash above&gt; --timeout &lt;BTC tip + 144&gt;</span></li>
+    <li><b>Wait for the claim seed.</b> After 6 Bitcoin confirmations the watcher publishes
+    your encrypted claim seed to
+    <span class="mono">self-serve/claim-seeds/&lt;lot&gt;-&lt;funding_txid&gt;.json</span>.
+    Only the first verified funding per lot is served.</li>
+    <li><b>The maker claims your BTC.</b> He claims with the wallet &mdash;
+    <span class="mono">python3 -m excalibur_wallet wallet btc-htlc claim --utxo &lt;HTLC TXID:VOUT&gt; --utxo-value &lt;sats&gt; --secret &lt;secret&gt; --dest-address bc1q... --witness-script &lt;hex&gt;</span>
+    &mdash; and the secret appears in his claim transaction&rsquo;s witness.</li>
+    <li><b>Decrypt the seed and take the secret.</b>
+    <span class="mono">python3 decrypt_seed.py --ciphertext claim-seeds/&lt;lot&gt;-&lt;funding_txid&gt;.json --delivery-key delivery_key.txt</span>
+    Read the secret from the maker&rsquo;s BTC claim transaction on mempool.space; its witness
+    carries the preimage.</li>
+    <li><b>Claim the EXCAL with the kit.</b> The lot&rsquo;s QHTLC claim witness is a Trifold
+    signature from the maker&rsquo;s claim seed, which only the watcher delivers &mdash; so this
+    step stays in the kit, not the wallet:
+    <br><span class="mono">python3 taker_claim.py --lot 1excal --secret REVEALED_SECRET --claim-seed DECRYPTED_SEED --destination 1YOUR_LEGACY_ADDRESS</span>
+    <br>Your destination must be a legacy P2PKH address (<span class="mono">1...</span>); the
+    fork does not accept SegWit outputs. Broadcast the signed claim with
+    <span class="mono">python3 -m excalibur_wallet wallet broadcast --tx &lt;signed hex&gt; --network fork --yes</span>.
+    The fork is mining (~60-second blocks), so a valid claim confirms in the next blocks. Claim promptly once the secret appears.</li>
+    <li><b>Refund path (only if the maker never claims).</b> If the maker never claims your BTC, refund it after the
+    BTC timeout:
+    <span class="mono">python3 -m excalibur_wallet wallet btc-htlc refund --utxo &lt;HTLC TXID:VOUT&gt; --utxo-value &lt;sats&gt; --dest-address bc1q... --btc-height CURRENT_BTC_TIP --witness-script &lt;hex&gt;</span>
+    The EXCAL leg refunds to the maker only after its fork timeout &mdash; and only after the
+    BTC leg has expired.</li>
   </ol>
   <h2>Why this is real</h2>
   <ul>
-    <li>All three lots are funded on-chain on the Excalibur fork (blocks 42,900, 42,899 and 43,571) &mdash; the EXCAL is locked, not promised.</li>
-    <li>QHTLC locks: hash-based, quantum-resistant Trifold signatures, not ECDSA.</li>
+    <li>All three lots were reissued and funded on-chain on 2026-12-19 (fork block 62,240, refund timeout 82,235) &mdash; the EXCAL is locked, not promised. The original November lots are superseded; do not fund against them.</li>
+    <li>QHTLC locks: hash-based, quantum-resistant Trifold signatures, not ECDSA. The claim needs the secret <i>and</i> the maker&rsquo;s claim seed, delivered encrypted to the taker &mdash; neither alone unlocks the lot.</li>
     <li>Opcode-free locks, AuxPoW merge-mined with Bitcoin. The fork split from Bitcoin at block 968,698.</li>
-    <li>Only the first verified funding per lot is served. The secret is the same for everyone per lot, so the first funded HTLC wins and later fundings refund.</li>
+    <li>Settlement order, plainly: the maker claims your BTC first (revealing the secret), then you claim the EXCAL with the secret plus the delivered claim seed. BTC is refundable only if the maker never claims before your BTC timeout. If you never claim the EXCAL, it refunds to the maker at height 82,235 and your BTC is already gone. This is counterparty-dependent, not trustless.</li>
+    <li>Broadcast is real: the wallet builds, signs and verifies every signature locally, then <span class="mono">wallet broadcast</span> submits to the fork or to Bitcoin. Nothing here is a demo.</li>
+    <li>Only the first verified funding per lot is served. The secret is the same for everyone per lot, so the first funded HTLC wins; later fundings are not served and can only refund after their BTC timeout if unclaimed.</li>
   </ul>
+
+  <section class="lot">
+    <h2>New swaps &mdash; the wallet flow, end to end</h2>
+    <p>For a <b>new</b> swap &mdash; not the three lots above &mdash; the wallet runs the whole
+    thing with HTLC legs on both chains and one shared secret hash. Both sides need an
+    <span class="mono">excalibur</span> wallet first (run the commands below from the repo root).
+    The maker creates the swap and the secret; the taker joins with the published secret hash.</p>
+    <ol>
+      <li>Maker creates:
+      <span class="mono">python3 -m excalibur_wallet wallet swap create --role maker --counterparty-pubkey TAKER_PUBKEY --excal-amount SWORDS --btc-amount SATS --excal-timeout FORK_H --btc-timeout BTC_H --fork-height CUR_FORK --btc-height CUR_BTC</span>
+      &mdash; the secret is generated and shown once, never stored. (Taker side:
+      <span class="mono">--role taker --secret-hash &lt;published hash&gt;</span> instead of a secret.)</li>
+      <li>Maker funds the EXCAL leg:
+      <span class="mono">python3 -m excalibur_wallet wallet swap fund-excal --swap-id ID --save excal-fund.json</span>, then
+      <span class="mono">python3 -m excalibur_wallet wallet broadcast --file excal-fund.json --network fork --yes</span>.</li>
+      <li>Taker records it and funds the BTC leg:
+      <span class="mono">python3 -m excalibur_wallet wallet swap note-excal-funded --swap-id ID --raw-hex &lt;funding tx&gt;</span>, then
+      <span class="mono">python3 -m excalibur_wallet wallet swap fund-btc --swap-id ID --utxo TXID:VOUT --utxo-value SATS --utxo-scriptpubkey HEX --save btc-fund.json</span>
+      and <span class="mono">python3 -m excalibur_wallet wallet broadcast --file btc-fund.json --network bitcoin --yes</span>.</li>
+      <li>Maker claims the BTC, revealing the secret:
+      <span class="mono">python3 -m excalibur_wallet wallet swap claim-btc --swap-id ID --secret SECRET --dest-address bc1q... --save btc-claim.json</span>,
+      then broadcast it.</li>
+      <li>Taker learns the secret and claims the EXCAL:
+      <span class="mono">python3 -m excalibur_wallet wallet swap note-btc-claimed --swap-id ID --raw-hex &lt;maker&rsquo;s claim tx&gt;</span>, then
+      <span class="mono">python3 -m excalibur_wallet wallet swap claim-excal --swap-id ID --secret SECRET --dest LOCKHEX --utxo TXID:VOUT --fork-height CUR_FORK</span>,
+      then broadcast it.</li>
+      <li>Refunds: the taker refunds BTC after its timeout
+      (<span class="mono">python3 -m excalibur_wallet wallet swap refund-btc --swap-id ID --dest-address bc1q... --btc-height CUR_BTC</span>);
+      the maker refunds EXCAL only after the fork timeout <i>and</i> after the BTC leg expired
+      (<span class="mono">python3 -m excalibur_wallet wallet swap refund-excal --swap-id ID --dest LOCKHEX --utxo TXID:VOUT --fork-height CUR_FORK --btc-height CUR_BTC</span>)
+      &mdash; the wallet refuses an EXCAL refund while the BTC leg is still live.</li>
+    </ol>
+    <p>Timeouts: the BTC leg must expire first and the EXCAL leg at least 24 hours later in
+    wall-clock terms (defaults: BTC tip + 144, fork tip + 2880). Check a swap any time with
+    <span class="mono">python3 -m excalibur_wallet wallet swap show --swap-id ID</span>.</p>
+  </section>
 
   <section class="lot">
     <h2>Dr. Time &mdash; one countersignature, three chains</h2>
@@ -162,16 +264,30 @@
     <ul>
       <li><b>The wallet</b> &mdash; a unified <span class="mono">excalibur</span> CLI (BIP-39,
       live-RPC ledger, PKH/OPEN/PQH/HTLC/QHTLC/BRIDGE locks, Frostgate 3-of-5 FROST).
-      Send is build/sign/verify only, no broadcast path by design. Linux one-file binary built;
-      the Windows <span class="mono">.exe</span> builds on a Windows machine.</li>
+      Every send is build/sign/verify, and <span class="mono">wallet broadcast --file/--tx
+      --network fork|bitcoin --yes</span> submits it &mdash; the broadcast path is real, added
+      Nov 14. BTC-side HTLC (<span class="mono">wallet btc-htlc</span>) and the full cross-chain
+      atomic swap flow (<span class="mono">wallet swap</span> &mdash; one shared secret hash, BTC leg
+      expires first, maker cannot refund EXCAL while the BTC leg is live) were built Nov 22.
+      The three lots above are QHTLC locks funded before the swap flow existed, so their EXCAL
+      claim still goes through the claim-seed kit step; new swaps run in the wallet end to end.
+      Linux one-file binary built; the Windows <span class="mono">.exe</span> builds on a Windows machine.</li>
       <li><b>Light ledger</b> &mdash; the fork&rsquo;s UTXO set as a snapshot committed by two
       sorted-Merkle roots, Trifold-signed checkpoints, a URUU bond on zkSync Era. Real-chain
       test passed; contracts compile. Not deployed yet. Trust-minimized, not trust-free.</li>
       <li><b>Golden Stone</b> &mdash; one legendary coin at fork height 50,000 only, priced at
       1 EXCAL for 1 BTC. A 1 EXCAL lock is already confirmed on the fork; the counterparty
       HTLC lock awaits its taker pubkey.</li>
-      <li><b>KNOT lock</b> &mdash; built, tested 60/60, staged. Activation at 100,000 is a
-      proposal only; nothing broadcast or mined.</li>
+      <li><b>KNOT lock</b> &mdash; live since activation at height 51,570 (2026-11-28),
+      tested 60/60. New coinbases pay into KNOT hash-only locks; on 2026-12-19 the
+      founder's remaining exposed miner balance (145,449.08 EXCAL) was swept into
+      KNOT/PQH hash-only locks in blocks 62,316&ndash;62,326, leaving zero exposed
+      miner PKH. No external code audit yet.</li>
+      <li><b>Wallet download</b> &mdash; testers should use the versioned wallet
+      release <a href="https://github.com/Holedozer1229/excalibur-chain/releases/tag/v3.1.0">v3.1.0</a>,
+      not a chain snapshot. Security reports: see
+      <a href="https://github.com/Holedozer1229/excalibur-chain/security/policy">the security policy</a>
+      for the private reporting route.</li>
     </ul>
   </section>
 

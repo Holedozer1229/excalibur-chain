@@ -39,19 +39,19 @@ Nothing here asks to be believed. Each claim has a check you can run:
 1. **The chain is real and anchored to Bitcoin.** `python3 genealogy_verify.py` walks every header from the Bitcoin 968,698 anchor to the tip and checks every difficulty transition and every AuxPoW attachment. Latest run, 2026-11-14: **47,302 headers, ALL CHECKS PASS, 144.4 s.** Checkpoint: `genealogy_checkpoint.json`.
 2. **The work is real.** Fork-native proof-of-work since the anchor: **1,910,560,442,042 hashes** (31,836 self-PoW blocks + 15,465 AuxPoW blocks, 18,304 accepted under the consensus grace rule) — replicated exactly by the verifier.
 3. **The post-quantum locks are live, not promised.** The first PQH spend is on-chain (blocks 25,272 / 25,274). The Trifold lineage is on-chain too: fork block 25,344 carries a hash-only signature over the byte-exact Bitcoin genesis header; block 25,351 signs 25,344's header. The verifier re-checked both test vectors against the live chain on 2026-11-14: both match.
-4. **The sale is funded on-chain.** The three lots below are locked on the fork — check the funding transactions in `self-serve/lots/`.
+4. **The sale is funded on-chain.** The three lots below were reissued 2026-12-19 (fork block 62,240, refund timeout 82,235) — check the funding transactions in `self-serve/lots/`. Chain tip verified 2026-12-19: height 62,730, mining; KNOT hash-only locks live since height 51,570 (2026-11-28).
 5. **The token is on-chain.** URUU lives on zkSync Era: contract [`0x5B6C9d85465Cc6FFe84039183872239657D90208`](https://explorer.zksync.io/address/0x5B6C9d85465Cc6FFe84039183872239657D90208), name "Camelot Excalibur URUU", total supply exactly **100,000,000** (verified against the Era RPC, 2026-11-14).
 6. **The people are reachable.** Nostr: `npub17mnpcfdwfxh9ld2z4629jpne57pshdmlnfx03xwlam5j84nywhcqapnt6d` (12 notes; #12 is the Dr. Time announcement). Offer threads: issues [#2](https://github.com/Holedozer1229/excalibur-chain/issues/2), [#3](https://github.com/Holedozer1229/excalibur-chain/issues/3), [#4](https://github.com/Holedozer1229/excalibur-chain/issues/4).
 
 ## The first sale — 1 EXCAL = 1 BTC, funded on-chain
 
-Three lots are locked on the fork right now. First funded HTLC wins; later fundings refund after the timeout. No DMs, no trust, just code.
+Three lots were reissued and locked on the fork on 2026-12-19 (block 62,240, refund timeout 82,235). First funded HTLC wins. **Settlement disclosure:** these are hash-locked, counterparty-dependent exchanges, not trustless atomic swaps. The maker claims your BTC first (revealing the secret); you must then claim the EXCAL promptly with the secret plus the delivered claim seed. Once the maker has claimed your BTC it is not refundable; BTC refunds only if the maker never claims before your BTC HTLC timeout. The original November lots (timeouts 62,898/62,899/63,557) are superseded — do not fund against them.
 
 | Lot | Locked | Fork block | Funding tx |
 | --- | --- | --- | --- |
-| 1 EXCAL = exactly 1 BTC | 1 EXCAL | 42,900 | `449fb35dafc7dc8f40faca892845730725961840b0fb945fa8b88b4e902287f1` |
-| 1,000 EXCAL — you name the price | 1,000 EXCAL | 42,899 | `4873ebb3a40b83f2401266587aba9f73bf837dd51349e07029b06819fcccfc95` |
-| 0.001 EXCAL pilot = 0.001 BTC | 0.001 EXCAL | 43,571 | `6ee1f5da1aaa83c0652603a3f2f07018603b8d1d32b7fda26edfa500b0e1c439` |
+| 1 EXCAL = exactly 1 BTC | 1 EXCAL | 62,240 | `126c3d0a24ec8f4e8f370f2baccd3908db52fe32c27b8a09504e8ecd82a9ae38` |
+| 1,000 EXCAL — you name the price | 1,000 EXCAL | 62,240 | `781eb42849a1395b0751710c41d9cfab534f4347c92623e8ec595a5a752a7e3b` |
+| 0.001 EXCAL pilot = 0.001 BTC | 0.001 EXCAL | 62,240 | `d4edeb13ad7d9d799c490163957d132db80c7ebda3cf68f64b1c70de039bcd83` |
 
 The locks are QHTLC — hash-based, quantum-resistant Trifold signatures, not ECDSA. The self-serve kit (`self-serve/`) builds your BTC HTLC funding transaction; the watcher verifies your funding and publishes your encrypted claim seed. The signal address is published on the [offer page](https://holedozer1229.github.io/excalibur-chain/).
 
@@ -235,3 +235,8 @@ dotnet run --project skynet-p2p.cs  # .NET P2P node
 ## Honest scope
 
 EXCAL has no market and no price; this repo claims neither, and no return is promised. Trifold's security is hash-only — the novelty is the arrangement (ternary Merkle tree, pattern-fold key schedule), not a new hardness assumption, and it is unreviewed. The bridge design in `genealogy-bridge-spec.md` is a specification with a working reference verifier, not a deployed bridge. The light ledger is optimistic (trust-minimized), not trust-free. Phase Omega's countersigning is currently silent (see above). What is claimed is exactly what the verifier checks.
+
+
+## Wallet download & security reports
+
+Testers: use the versioned wallet release [v3.1.0](https://github.com/Holedozer1229/excalibur-chain/releases/tag/v3.1.0) — chain snapshot releases are not wallet downloads. Security reports: see [SECURITY.md](SECURITY.md) for the private reporting route.

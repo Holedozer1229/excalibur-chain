@@ -364,7 +364,11 @@ class ChainState:
         if self.spent_registry is None:
             self.spent_registry = SpentLeafRegistry(
                 os.path.join(self.data_dir, "spent_pqh_registry.json"))
-        self.spent_registry.replace_with(refs)
+        for key, ref in refs.items():
+            root_hex, idx = key.rsplit(":", 1)
+            self.spent_registry.record(
+                bytes.fromhex(root_hex), int(idx),
+                txid=ref["txid"], height=ref["height"])
         self.spent_pqh_pairs.clear()
         for key in refs:
             root_hex, idx = key.rsplit(":", 1)
@@ -546,8 +550,11 @@ class ChainState:
             self.spent_pqh_pairs.update(candidate_spent)
             new_path = self._path_to(hh)
             if self.spent_registry is not None:
-                self.spent_registry.replace_with(
-                    _scan_spent_pairs(new_path))
+                for key, ref in _scan_spent_pairs(new_path).items():
+                    root_hex, idx = key.rsplit(":", 1)
+                    self.spent_registry.record(
+                        bytes.fromhex(root_hex), int(idx),
+                        txid=ref["txid"], height=ref["height"])
             self._select_best_tip()
             event = {"height": height, "hash": hh.hex(),
                      "added": added, "removed": removed}

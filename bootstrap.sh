@@ -7,8 +7,10 @@
 set -euo pipefail
 
 REPO_URL="https://github.com/Holedozer1229/excalibur-chain.git"
-RELEASE_LATEST="https://github.com/Holedozer1229/excalibur-chain/releases/latest/download/chain.jsonl.gz"
-RELEASE_TAGGED="https://github.com/Holedozer1229/excalibur-chain/releases/download/chain-snapshot-2026-11-12/chain.jsonl.gz"
+# Newest chain snapshot: resolved at download time from the GitHub API (latest
+# chain-snapshot-* release). releases/latest is the newest CODE release and
+# carries no chain asset, so it must not be used here.
+RELEASE_TAGGED_FALLBACK="https://github.com/Holedozer1229/excalibur-chain/releases/download/chain-snapshot-2026-11-12/chain.jsonl.gz"
 
 fail() { echo "BOOTSTRAP FAILED: $*" >&2; exit 1; }
 
@@ -44,9 +46,17 @@ if [ -s "$CHAIN_FILE" ] && [ "${FORCE:-0}" != "1" ]; then
   echo "chain.jsonl already present — skipping download (FORCE=1 to re-fetch)."
 else
   echo "downloading chain snapshot (several hundred MB; this takes a while)..."
-  if ! curl -fL -o "$CHAIN_GZ" "$RELEASE_LATEST" 2>/dev/null; then
-    echo "latest-release URL failed, trying tagged URL..."
-    curl -fL -o "$CHAIN_GZ" "$RELEASE_TAGGED" || fail "could not download the chain snapshot."
+  SNAPSHOT_TAG="$(curl -fsSL "https://api.github.com/repos/Holedozer1229/excalibur-chain/releases?per_page=30" 2>/dev/null | "$PY" -c "import json,sys; print(next((r['tag_name'] for r in json.load(sys.stdin) if r['tag_name'].startswith('chain-snapshot-')), ''))" 2>/dev/null || true)"
+  if [ -n "$SNAPSHOT_TAG" ]; then
+    SNAPSHOT_URL="https://github.com/Holedozer1229/excalibur-chain/releases/download/$SNAPSHOT_TAG/chain.jsonl.gz"
+    echo "newest chain snapshot: $SNAPSHOT_TAG"
+  else
+    echo "snapshot lookup failed, falling back to the 2026-11-12 snapshot..."
+    SNAPSHOT_URL="$RELEASE_TAGGED_FALLBACK"
+  fi
+  if ! curl -fL -o "$CHAIN_GZ" "$SNAPSHOT_URL" 2>/dev/null; then
+    echo "snapshot URL failed, trying the 2026-11-12 fallback..."
+    curl -fL -o "$CHAIN_GZ" "$RELEASE_TAGGED_FALLBACK" || fail "could not download the chain snapshot."
   fi
   echo "decompressing..."
   "$PY" -c "import gzip, shutil; shutil.copyfileobj(gzip.open('$CHAIN_GZ','rb'), open('$CHAIN_FILE','wb'))"
