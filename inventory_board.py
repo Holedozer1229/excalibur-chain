@@ -95,6 +95,14 @@ def main():
         premium_note = ("The named premium lots (" +
                         ", ".join(f"{h:,}" for h in sorted(PRICE_PREMIUM)) +
                         ", 0.05 BTC) are behind the tip.")
+    dedications = [(int(h), e) for h, e in sold.items()
+                   if isinstance(e, dict) and e.get("dedication")]
+    if dedications:
+        lines += ["", "## Dedications", ""]
+        for h, e in sorted(dedications):
+            lines.append(f"- Height **{h:,}** — dedicated to "
+                         f"**{e.get('name', e.get('tag', ''))}**. "
+                         f"{e.get('note', '')}")
     lines += [
         "",
         f"Next round height: **{next_round:,}** (0.01 BTC). "

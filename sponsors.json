@@ -1,1 +1,13 @@
-{"100": {"lock": "00aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "tag": "test"}}
+{
+  "100": {
+    "lock": "00aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "tag": "test"
+  },
+  "63000": {
+    "lock": "068cc6b6d3ba3764d022560eed4a843da51ace21da",
+    "tag": "Hal Finney - first Bitcoin tx recipient, 2009",
+    "name": "Hal Finney",
+    "note": "Memorial dedication by the founder: first Bitcoin transaction recipient, 2009. Not sold.",
+    "dedication": true
+  }
+}
