@@ -532,8 +532,9 @@ class ChainState:
         with open(self.chain_path, "a") as f:
             f.write(json.dumps(_enc_rec(rec)) + "\n")
         self._index_record(rec)
-        # fork_utxo is already a private UtxoSet (tip copy or fresh
-        # side-branch replay): apply the block onto it directly.
+        if old_path is not None:
+            # fork_utxo is already a private UtxoSet (tip copy or fresh
+            # side-branch replay): apply the block onto it directly.
             apply_block_txs(txs, fork_utxo, height)
             self.utxo = fork_utxo
             self._tip_hash = hh

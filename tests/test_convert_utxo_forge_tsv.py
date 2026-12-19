@@ -48,7 +48,7 @@ class ConverterTests(unittest.TestCase):
                              (0x45425346, 2, 968698, 1))
             self.assertEqual(raw[20:52], bytes.fromhex(txid)[::-1])
             self.assertEqual(struct.unpack("<IQ", raw[52:64]), (2, 5000000000))
-            self.assertEqual(raw[64], 1)  # one-byte script length
+            self.assertEqual(raw[64], 3)  # varint script length (76a914 = 3 bytes)
             self.assertEqual(raw[65:68], bytes.fromhex("76a914"))
             self.assertEqual(raw[68:70], bytes([1, 1]))
             self.assertEqual(struct.unpack("<I", raw[70:74])[0], 900000)
