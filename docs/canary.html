@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Quantum Canary Race — EXCAL</title>
+<style>
+  body { background:#0b0b0f; color:#e8e8ec; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; max-width:820px; margin:0 auto; padding:32px 20px 64px; line-height:1.55; }
+  h1 { font-size:2em; margin:0 0 8px; }
+  .tagline { color:#b9b9c4; font-size:1.1em; margin:0 0 24px; }
+  .lot { border:1px solid #2c2c38; border-radius:12px; padding:20px 22px; margin:22px 0; background:#12121a; }
+  .canary { border-color:#f5c518; }
+  .mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.85em; word-break:break-all; }
+  a { color:#7fd0ff; }
+  .status { color:#b9b9c4; font-size:.95em; border:1px solid #2c2c38; border-radius:12px; padding:14px 18px; margin:22px 0; background:#12121a; }
+</style>
+</head>
+<body>
+  <h1>The Quantum Canary Race</h1>
+  <p class="tagline">Two identical prizes on the live EXCAL chain. One sits behind an
+  exposed secp256k1 public key — the same exposure as every reused Bitcoin address.
+  The other sits in a hash-only KNOT lock: no public key exists to attack.
+  When quantum computers break exposed keys, the canary falls first. The vault won't.</p>
+
+  <div class="status"><b>Status: FUNDED and confirmed, block 63,289</b>
+  (2026-12-19). Funding tx:
+  <span class="mono">fe158046fa2546e5d3d6dd43b7380a159542ac7b725f40d7c591d4362e3086dc</span>.
+  Both prizes are live UTXOs on the EXCAL chain. The race is running.</div>
+
+  <section class="lot canary">
+    <h2>🐤 The Canary — 100 EXCAL, exposed key</h2>
+    <p>PKH lock. Public key published in full at funding. The private key is
+    generated once and destroyed; the only path to these coins is deriving it
+    from the public key — Shor's algorithm, or any break of secp256k1.</p>
+    <p class="mono">pubkey: 039241b1f43ef2e34b4b84b2adfbf2d316dd991db7810c2b0da51b4e2992592556<br>
+    lock: 001585c80d18924b484cd2c17d12e69909caff4f4c<br>
+    funding tx: fe158046fa2546e5d3d6dd43b7380a159542ac7b725f40d7c591d4362e3086dc (vout 0, block 63,289)</p>
+  </section>
+
+  <section class="lot">
+    <h2>🔒 The Vault — 100 EXCAL, hash-only</h2>
+    <p>KNOT lock. No public key, no signature scheme, nothing for a quantum
+    computer to solve. Spending requires revealing a secret whose hash matches
+    the lock. This is the control group — expected to stand.</p>
+    <p class="mono">lock: 067251b935a418944560c5e2a96b9710724bf0abf6<br>
+    funding tx: fe158046fa2546e5d3d6dd43b7380a159542ac7b725f40d7c591d4362e3086dc (vout 1, block 63,289)</p>
+  </section>
+
+  <div class="status">
+    <b>Why:</b> on 2026-12-19, EXCAL migrated 145,449.08 EXCAL into hash-only
+    KNOT/PQH locks, leaving zero mature miner coins behind exposed keys, and
+    submitted opcode-free hash locks as draft BIPs to the Bitcoin Development
+    Mailing List. The canary is the public, falsifiable version of that claim:
+    exposed keys fall to the first break of any kind; hash-only locks do not.
+    Honest limit: a classical secp256k1 break would also take the canary —
+    that is the point, not a loophole.
+  </div>
+
+  <p><a href="index.html">EXCAL lots</a> ·
+  <a href="https://github.com/Holedozer1229/excalibur-chain/tree/master/bip-drafts">BIP drafts</a> ·
+  <a href="explorer.html">Block explorer</a></p>
+</body>
+</html>
