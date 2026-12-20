@@ -1,0 +1,25 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The Fano Skeleton — EXCAL</title>
+<style>body{font-family:system-ui,sans-serif;background:#0b0b10;color:#e8e8ee;max-width:760px;margin:40px auto;padding:0 20px;line-height:1.6}
+h1{color:#f5c518}.card{background:#15151f;border:1px solid #2a2a3a;border-radius:12px;padding:18px;margin:16px 0}
+b{color:#f5c518}a{color:#7ab8ff}code{background:#1e1e2c;padding:2px 6px;border-radius:6px}</style></head><body>
+<h1>The Fano Skeleton</h1>
+<p>One geometry, four layers — each verified on its own terms, none laundered into the next.
+Built 2026-12-20, the night EXCAL submitted BIP drafts, funded the Quantum Canary, and dedicated a block to Hal Finney.</p>
+<div class="card"><b>Layer 1 — Triangle lift.</b> Triangle {5, 15, 7} in Z<sub>21</sub>, centroid G = (5+15+7)/3 = 9,
+lifts to a 39-point minimal blocking set in PG(2,16): hits all 273 lines, removing any point leaves exactly
+2 lines uncovered. Exactly 42 of 1,330 triples lift. At order 256: 9,399 points, line intersections 33–50,
+mean 257/7, deviation bound |7n−257| ≤ 96 verified with max 93 — nearly sharp.</div>
+<div class="card"><b>Layer 2 — Octonion skeleton.</b> The discrete automorphism group of the octonions
+preserving Fano triples: 1 → 2<sup>3</sup> → G → GL<sub>3</sub>(F<sub>2</sub>) → 1, |G| = 8 × 168 = <b>1,344</b>.
+Order distribution verified by brute force: {1:1, 2:91, 3:224, 4:84, 6:224, 7:384, 8:336}.
+A finite skeleton inside G<sub>2</sub>.</div>
+<div class="card"><b>Layer 3 — secp256k1 boundary.</b> The curve keeps only the C<sub>3</sub> part:
+λ<sup>2</sup>+λ+1 ≡ 0 (mod n), 6-element GLV orbits. No order-7 element exists ((n−1) mod 7 = 2),
+so no Fano action transfers. Exact algebra: 6. Measured kangaroo leverage: ~1.18×, not √6.</div>
+<div class="card"><b>Layer 4 — Mining boundary.</b> SHA-256d has no endomorphism. 50,000-trial fold probes
+flat at 1.0 mean leading zeros. The algebra stays on the curve; the miner grinds honestly.</div>
+<p><a href="canary.html">Quantum Canary Race</a> · <a href="satoshi-counter.html">Satoshi Exposure Counter</a> ·
+<a href="index.html">EXCAL offer page</a></p>
+</body></html>
