@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Satoshi Exposure Counter — EXCAL</title>
+<style>
+  body { background:#0b0b0f; color:#e8e8ec; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; max-width:820px; margin:0 auto; padding:32px 20px 64px; line-height:1.55; }
+  h1 { font-size:2em; margin:0 0 8px; }
+  .tagline { color:#b9b9c4; font-size:1.1em; margin:0 0 24px; }
+  .lot { border:1px solid #2c2c38; border-radius:12px; padding:20px 22px; margin:22px 0; background:#12121a; }
+  .canary { border-color:#f5c518; }
+  .big { font-size:2.2em; font-weight:700; color:#f5c518; margin:6px 0; }
+  .mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.85em; word-break:break-all; }
+  a { color:#7fd0ff; }
+  table { width:100%; border-collapse:collapse; font-size:.95em; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid #2c2c38; vertical-align:top; }
+  .status { color:#b9b9c4; font-size:.95em; border:1px solid #2c2c38; border-radius:12px; padding:14px 18px; margin:22px 0; background:#12121a; }
+</style>
+</head>
+<body>
+  <h1>The Satoshi Exposure Counter</h1>
+  <p class="tagline">How much bitcoin sits behind public keys already visible on-chain —
+  the coins a future quantum computer (Shor's algorithm against secp256k1) could take
+  without ever touching a wallet. Estimates, with sources. No fake precision.</p>
+
+  <section class="lot canary">
+    <h2>Quantum-exposed BTC (published estimates)</h2>
+    <div class="big">≈ 5.6 – 7.3 million BTC</div>
+    <p>≈ <span id="usd-range">…</span> at <span id="btc-price">…</span>
+    <span id="price-note">(live price loading; fallback $46,387 on 2026-12-19)</span></p>
+    <p>Why a range: counters differ on date and on what counts as exposed —
+    whether Taproot outputs are included, how reused script addresses are treated,
+    and whether a reused address counts only when its script holds a key.
+    The coins are moving, too: Glassnode measured exposed supply falling
+    824,000 BTC in the 30 days to 2026-12-14 as custodians migrated.</p>
+  </section>
+
+  <section class="lot">
+    <h2>The estimates</h2>
+    <table>
+      <tr><th>Source</th><th>Date</th><th>Exposed</th><th>What was counted</th></tr>
+      <tr><td>SoChain</td><td>2026-12-19</td><td>5.64M BTC (28.0%)</td>
+        <td>P2PK 1.69M + Taproot 169k + reused hashed addresses 3.78M</td></tr>
+      <tr><td>Glassnode (via CryptoSlate/TradingView)</td><td>2026-12-14</td><td>≈6.34–6.35M BTC (≈31.5%)</td>
+        <td>Structural 1.86M (P2PK/Taproot/bare multisig) + operational/reuse 4.49M</td></tr>
+      <tr><td>Project Eleven</td><td>Feb 2026</td><td>6,909,255 BTC</td>
+        <td>Reuse 4,994,044 + script-type 1,915,211 (P2PK 1,716,814)</td></tr>
+      <tr><td>QDay Index</td><td>Dec 2026</td><td>≈7.26M BTC (36.1%)</td>
+        <td>Key-visible outputs ≈1.93M + reused addresses ≈5.33M</td></tr>
+      <tr><td>Deloitte</td><td>Dec 2020</td><td>≈25% of supply</td>
+        <td>≈2M P2PK + ≈2.5M reused P2PKH, full chain analysis</td></tr>
+    </table>
+  </section>
+
+  <section class="lot">
+    <h2>What "exposed" means</h2>
+    <p><b>P2PK (pay-to-public-key):</b> Bitcoin's earliest output type wrote the public
+    key directly into the output. ≈1.69–1.72M BTC still sits in P2PK, 99.8% of it
+    created before the first halving — including ≈1.1M BTC commonly attributed to
+    Satoshi Nakamoto's early mining. Those keys have been visible since 2009–2010,
+    and most of those coins have never moved; if the keys are lost, nobody can
+    migrate them to safety.</p>
+    <p><b>Address reuse:</b> hashed addresses (P2PKH, P2WPKH, P2SH, P2WSH) hide the
+    key until the first spend reveals it. Coins left on, or later sent to, an
+    address that has already spent sit behind a known key. This is the larger
+    share — and the fixable share, by moving to fresh addresses.</p>
+    <p><b>Taproot &amp; bare multisig (P2MS):</b> the key (or keys) is in the output
+    by design. Taproot exposure is counted by some sources above and not others —
+    one reason the totals differ.</p>
+    <p>Coins on never-spent hashed addresses show only a hash of the key; they are
+    not counted here. No existing quantum computer can break secp256k1 today —
+    this page measures exposure, not a present theft.</p>
+  </section>
+
+  <section class="lot canary">
+    <h2>The remedy, running live</h2>
+    <p>On 2026-12-19, EXCAL migrated <b>145,449.08 EXCAL</b> into hash-only
+    KNOT/PQH locks, leaving zero mature miner coins behind exposed keys — locks
+    with no public key and no signature scheme for Shor to attack. The same day,
+    opcode-free hash locks were submitted as draft BIPs to the Bitcoin
+    Development Mailing List.</p>
+    <p>Watch it as a race: <a href="canary.html">The Quantum Canary Race</a> —
+    100 EXCAL behind an exposed key vs 100 EXCAL in a hash-only lock.
+    When quantum breaks exposed keys, the canary falls first. The vault won't.</p>
+    <p><a href="https://github.com/Holedozer1229/excalibur-chain/tree/master/bip-drafts">BIP drafts</a> ·
+    <a href="index.html">EXCAL lots</a> · <a href="explorer.html">Block explorer</a></p>
+  </section>
+
+  <div class="status">
+    <b>Sources:</b>
+    <a href="https://sochain.com/btc/quantum-exposure?address=bc1qqth07plvgmhdnrxzh2cn6mchtdyxwgekqkn5pn">SoChain quantum exposure</a> (2026-12-19);
+    <a href="https://www.tradingview.com/news/cryptobriefing:d61d3b9d5094b:0-glassnode-says-6-35-million-bitcoin-could-be-exposed-to-future-quantum-attacks/">Glassnode via TradingView</a> (2026-12-14);
+    <a href="https://defi-due-diligence.com/blog/how-much-bitcoin-is-quantum-exposed/">estimates compared</a> (2026-12-03, incl. Project Eleven Feb 2026, Deloitte Dec 2020);
+    <a href="https://qdayindex.com/learn/bitcoin-quantum-exposure/">QDay Index</a> (Dec 2026);
+    <a href="https://www.galaxy.com/insights/research/bitcoin-post-quantum-pqai-upgrade-shrincs-p521-tripwire-satoshi-coins-2027">Galaxy</a> (Dec 2026).
+    Price: mempool.space, fetched live in your browser.
+    All exposure figures are third-party estimates as of their dates, not measurements by this page.
+  </div>
+
+<script>
+(function () {
+  var FALLBACK = 46387, LO = 5.64e6, HI = 7.26e6;
+  function fmt(n) {
+    if (n >= 1e12) return "$" + (n / 1e12).toFixed(2) + " trillion";
+    return "$" + (n / 1e9).toFixed(0) + " billion";
+  }
+  function show(price, note) {
+    document.getElementById("btc-price").textContent =
+      "$" + price.toLocaleString("en-US") + " / BTC";
+    document.getElementById("usd-range").textContent =
+      fmt(LO * price) + " – " + fmt(HI * price);
+    document.getElementById("price-note").textContent = note;
+  }
+  show(FALLBACK, "(fallback price, 2026-12-19)");
+  fetch("https://mempool.space/api/v1/prices")
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      if (d && d.USD) show(d.USD, "(live, mempool.space)");
+    })
+    .catch(function () { /* keep labelled fallback */ });
+})();
+</script>
+</body>
+</html>
