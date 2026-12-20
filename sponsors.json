@@ -9,5 +9,12 @@
     "name": "Hal Finney",
     "note": "Memorial dedication by the founder: first Bitcoin transaction recipient, 2009. Not sold.",
     "dedication": true
+  },
+  "64000": {
+    "lock": "06acf811c9d304da2208b7330b6b249bc765c01214",
+    "tag": "Stacker News 19/Dec/2026 PQ upgrade debate - EXCAL already runs hash-only",
+    "name": "Headline Block",
+    "note": "Genesis-style headline dedication by the founder. Not sold.",
+    "dedication": true
   }
 }
