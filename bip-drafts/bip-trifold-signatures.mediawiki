@@ -7,6 +7,7 @@
   Type: Specification
   Assigned: ?
   License: BSD-2-Clause
+  Discussion: 2026-12-19: https://mirror.b10c.me/lists/bitcoindev/CAGCuQBiffL4FhjqkbxPhHL=oeOB44BPFQ6Jkk-NDC1bS85C9uQ@mail.gmail.com/
 </pre>
 
 ==Abstract==
@@ -16,11 +17,9 @@ ternary Merkle tree whose leaves are Lamport one-time signature (OTS)
 keys over SHA-256. The public key is a single 32-byte tree root. A
 signature reveals one leaf's Lamport signature, that leaf's full
 one-time public key, and a ternary authentication path to the root.
-Verification uses SHA-256 only; there is no elliptic-curve or other
-algebraic structure anywhere in key generation, signing, or
-verification, so the scheme presents no Shor surface and its security
-rests on SHA-256 preimage resistance, subject only to Grover's
-quadratic speedup.
+Verification uses SHA-256. This draft does not claim that a single
+hash assumption establishes the security of the complete construction,
+its carrying protocol, or its signer state management.
 
 The scheme is specified independently of any carrier. Its intended
 first carrier is the PQH/QHTLC lock family of the companion draft
@@ -45,10 +44,9 @@ This document is licensed under the BSD-3-Clause license.
 
 Bitcoin's post-quantum migration debate needs signature options whose
 security does not depend on standardizing a new algebraic scheme.
-Hash-based signatures are the conservative end of that space: the only
-assumption is the hash function Bitcoin already relies on. The
-established options (XMSS, SPHINCS+/SLH-DSA, Winternitz-based
-constructions) are larger designs with more parameter surface.
+Hash-based signatures offer an alternative design family.
+Each concrete construction and its transaction and state-management
+rules require separate review.
 
 Trifold is deliberately the smallest thing that works: plain Lamport
 one-time keys (no Winternitz chains, no checksum encoding, no
@@ -74,9 +72,7 @@ reject the scheme on its own merits.
 
 * ''H(x)'' is SHA-256. All hashes are 32 bytes.
 * ''seed'' is a 32-byte secret. It MUST be generated with a
-  cryptographic RNG with at least 256 bits of entropy (128 bits
-  minimum if the deployment accepts the Grover bound in
-  "Security analysis"; this draft RECOMMENDS 256).
+  cryptographic RNG using the full 32-byte seed.
 * ''height'' h is the ternary tree height. The tree has 3^h leaves,
   indexed 0 .. 3^h - 1. The witness encoding admits 1 <= h <= 15.
   The reference key generation currently admits 1 <= h <= 10
@@ -264,20 +260,30 @@ A conforming signer MUST:
 * Fail closed on corrupt, missing-after-use, or root-mismatched
   state. Silently resetting a counter to 0 is a critical bug, not a
   recovery path.
-* Treat backup-restore as a reuse hazard: restoring an old wallet
-  backup restores an old counter. A restored signer MUST either
-  advance its counter past every leaf that may have been used since
-  the backup (e.g. by scanning the chain for spent (root, index)
-  pairs), refuse to sign from restored state, or use fresh roots
-  after restore. "Restore and continue signing" without one of these
-  is non-conforming.
+* A signer MUST NOT return a reserved leaf to the available pool,
+  including when an operation fails, a response is lost, or it is
+  unknown whether any signature material left the signer.
+* Signers sharing a root MUST use an authoritative reservation source
+  shared by all such signers or demonstrably disjoint allocations.
+  A process lock does not coordinate independent copies.
+* A signer restored from backup, or unable to establish that its
+  reservation state is current, MUST NOT sign under the old root
+  until it reconciles with authoritative reservation state that
+  cannot be rolled back together with that backup. An absence of
+  matching spends in the chain or mempool is not evidence that a
+  leaf remains available. Without reconciliation, the old signing
+  path MUST stay disabled. Generating a new root does not authorize
+  spending funds already committed to the old root.
 
-EXCAL additionally enforces one-time use in consensus: validators
-carry the set of spent (root, index) pairs across the full chain and
-reject a second spend of any pair, and the wallet reserves pairs in a
-durable registry independent of wallet files, so a restored wallet
-still cannot re-sign a spent leaf. That is global state Bitcoin is
-unlikely to accept for this. The Bitcoin-carrier proposal therefore
+EXCAL's spent-pair consensus registry tracks confirmed spends and
+is separate from the signer's duty to persist reservations before
+release. It cannot establish that a signature was never released.
+The experimental EXCAL CLI blocks wallet-owned signing after an
+explicit seed restore or when wallet provenance is unrecorded;
+this guard is not authoritative reconciliation or detection of
+complete machine or storage rollback for an otherwise fresh wallet.
+
+The Bitcoin-carrier proposal therefore
 makes leaf uniqueness wallet-enforced, like ECDSA nonce uniqueness,
 with the reuse analysis above as the stated risk. Whether that is
 acceptable is a primary review question for this draft. A middle
@@ -307,23 +313,10 @@ h <= 8 and generate a fresh tree rather than a taller one.
 
 ===Security analysis===
 
-* '''Preimage resistance.''' Forging a signature for a fresh leaf
-  requires inverting SHA-256 on unrevealed secret elements or on tree
-  nodes. Classical security is ~256-bit preimage resistance for the
-  elements, bounded by the 128-bit effective level usually quoted for
-  hash-based schemes once multi-target and birthday considerations on
-  the root commitment are included; carriers committing via hash160
-  (as EXCAL PQH does) cap root-commitment security at 160 bits
-  classical / 80 bits Grover, which deployments must price in.
-* '''Grover.''' Quantum preimage search gives a quadratic speedup:
-  ~128-bit quantum security for 256-bit elements, ~80-bit for a
-  hash160 root commitment. There is no Shor surface: no group, no
-  period-finding structure, nothing for Shor's algorithm to act on.
-* '''Multi-target.''' An attacker targeting any of N leaves/roots
-  gains the usual multi-target factor; with 2^32 targets the
-  classical preimage cost per success falls by ~2^32. This argues
-  for the 256-bit seed and against hash160 root commitments at
-  Bitcoin scale (TBD: full 32-byte root commitment in the carrier).
+* '''Scope.''' Reviewers should evaluate the signature construction,
+  domain separation, carrier commitment, message binding and signer
+  state management separately. No exact security-bit estimate or
+  blanket quantum-safety claim is made by this draft.
 * '''State failure''' is the dominant practical risk, ahead of
   cryptanalysis: counter rollback, backup restore, cloned VMs, and
   concurrent signers all cause reuse. The state-management section
@@ -413,6 +406,10 @@ were generated from this code and re-verified against its verifier.
 ==Test Vectors==
 
 Machine-readable vectors: trifold-test-vectors.json (companion file).
+Run python3 bip-drafts/verify_trifold_vectors.py from the EXCAL checkout
+to verify the reference key generation, signing and decoding vectors
+with disposable test state. This does not exercise leaf reuse or
+constitute an independent implementation.
 Seed for all vectors: SHA256("TRIFOLD BIP TEST VECTOR SEED - NOT A
 REAL KEY") — test only, never fund. Summary (full height-1 witness
 and all digests in the JSON):
