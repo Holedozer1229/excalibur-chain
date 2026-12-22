@@ -7,6 +7,7 @@
   Type: Specification
   Assigned: ?
   License: BSD-2-Clause
+  Discussion: 2026-12-19: https://groups.google.com/g/bitcoindev/c/TGe3OkGRcG0
 </pre>
 
 ==Abstract==
@@ -16,72 +17,48 @@ ternary Merkle tree whose leaves are Lamport one-time signature (OTS)
 keys over SHA-256. The public key is a single 32-byte tree root. A
 signature reveals one leaf's Lamport signature, that leaf's full
 one-time public key, and a ternary authentication path to the root.
-Verification uses SHA-256 only; there is no elliptic-curve or other
-algebraic structure anywhere in key generation, signing, or
-verification, so the scheme presents no Shor surface and its security
-rests on SHA-256 preimage resistance, subject only to Grover's
-quadratic speedup.
+Trifold verification uses SHA-256 and no elliptic-curve arithmetic.
+Correct key generation, leaf state, authentication paths, the carrier
+commitment and transaction binding all matter. No formal security proof
+or quantitative security guarantee is claimed.
 
-The scheme is specified independently of any carrier. Its intended
-first carrier is the PQH/QHTLC lock family of the companion draft
-"Opcode-Free Hash Locks via Witness Version", where Trifold
-verification would be a consensus rule; that is why this draft is
-filed at the Consensus layer even though the scheme itself could be
-carried by other mechanisms (a future witness version, a Taproot leaf
-version, or off-chain protocols). Trifold is deployed and operating
-on the EXCAL chain (a Bitcoin fork maintained by the author), where
-PQH outputs have been spendable by Trifold witnesses since EXCAL
-height 25,212. That deployment is a single Python implementation on a
-small, non-adversarial network; it is evidence of implementability,
-not of Bitcoin-scale safety, and there has been no independent audit
-and no formal security proof. Nothing in this draft claims a BIP
-number; assignment is for the editors after discussion.
+The companion witness-version draft would use Trifold for PQH and
+QHTLC. This document defines the standalone scheme and signer rules.
+Its Consensus layer designation describes that intended use. The
+published EXCAL code is a separate, single Python implementation.
+Neither draft has an assigned BIP number.
 
 ==Copyright==
 
-This document is licensed under the BSD-3-Clause license.
+This document is licensed under the BSD 2-Clause license.
 
 ==Motivation==
 
-Bitcoin's post-quantum migration debate needs signature options whose
-security does not depend on standardizing a new algebraic scheme.
-Hash-based signatures are the conservative end of that space: the only
-assumption is the hash function Bitcoin already relies on. The
-established options (XMSS, SPHINCS+/SLH-DSA, Winternitz-based
-constructions) are larger designs with more parameter surface.
+The proposal asks whether a simple Lamport verifier and ternary
+authentication path have a useful role in infrequent spends. At tree
+height 6 the 24,996-byte payload includes a 16,384-byte leaf public
+key, 8,192 bytes of revealed elements, a 384-byte authentication path
+and a 36-byte header. Fees, verification cost, backup requirements and
+the risk of lost state all matter.
 
-Trifold is deliberately the smallest thing that works: plain Lamport
-one-time keys (no Winternitz chains, no checksum encoding, no
-few-time signatures) authenticated by a ternary Merkle tree. The cost
-of that simplicity is signature size: about 25 KB per signature,
-dominated by carrying the leaf's full 512-element one-time public key
-(16 KB) and 256 revealed secrets (8 KB). That makes Trifold suitable
-only for high-value, low-frequency spends — vaults, migration
-endpoints, hash-time-lock claim/refund paths — not retail payments.
-This draft states that cost plainly rather than hiding it, because a
-consensus proposal that understates its witness size will not survive
-review and should not.
-
-Why specify it as its own BIP rather than only inside the hash-locks
-draft: the signature scheme, its state-management requirements, and
-its failure mode (leaf reuse) are separable from any one lock type,
-and reviewers should be able to evaluate, test, and if they wish
-reject the scheme on its own merits.
+Separating the signature format from its carrier lets reviewers assess
+the verifier and wallet obligations without adopting any output format.
+Standardized alternatives such as XMSS and SLH-DSA offer different size
+and state tradeoffs. This experiment does not establish an advantage
+over them.
 
 ==Specification==
 
 ===Notation and parameters===
 
 * ''H(x)'' is SHA-256. All hashes are 32 bytes.
-* ''seed'' is a 32-byte secret. It MUST be generated with a
-  cryptographic RNG with at least 256 bits of entropy (128 bits
-  minimum if the deployment accepts the Grover bound in
-  "Security analysis"; this draft RECOMMENDS 256).
+* ''seed'' is a 32-byte secret sampled uniformly with a cryptographically secure random generator. Generate an independent seed for each new tree. Keep its height fixed throughout its lifetime.
+
 * ''height'' h is the ternary tree height. The tree has 3^h leaves,
   indexed 0 .. 3^h - 1. The witness encoding admits 1 <= h <= 15.
   The reference key generation currently admits 1 <= h <= 10
   (59,049 leaves); heights 11-15 are encodable but key generation at
-  those heights is TBD (see "Open parameters"). The deployed EXCAL
+  those heights is TBD (see "Open parameters"). The EXCAL reference
   default is h = 6 (729 leaves).
 * ''PATTERN'' is a fixed public 32-byte constant,
   a1b3c5d7e9f8d6c4b2a1b3c5d7e9f8d6c4b2a1b3c5d7e9f8d6c4b2a1b3c5d7e9,
@@ -98,7 +75,7 @@ For leaf index i, the leaf seed is:
 
   leaf_seed(i) = H("TRIFOLD/LEAF" || seed || rotate(PATTERN, i) || i32be)
 
-where rotate(b, i) is the byte rotation of the 32-byte PATTERN by
+where rotate(b, i) is a left rotation of the 32-byte PATTERN by
 (i mod 32) positions, and i32be is i as a 4-byte big-endian integer.
 Domain-separator strings are raw ASCII, no length prefix, no NUL.
 
@@ -155,7 +132,7 @@ To sign message m with reserved leaf i:
 
 ===Witness encoding===
 
-The canonical byte encoding (as deployed in EXCAL's PQH witness) is:
+The EXCAL PQH witness uses the following canonical byte encoding.
 
   root      32 bytes   tree root being revealed
   height     1 byte    h
@@ -182,8 +159,9 @@ or otherwise delimit it unambiguously (EXCAL's QHTLC does).
 
 ===Verification===
 
-Given expected root R, message m, and a strictly decoded signature
-(i, ots_sig, ots_pub, path) of height h, a verifier MUST:
+Given expected root R, message m and a strictly decoded witness, first
+check that the witness root equals R. If the carrier commits indirectly,
+check the witness root against that commitment. A verifier MUST then:
 
 # Reject if h is outside 1..15 or i >= 3^h (already enforced by
   strict decoding; repeated here so verification is safe standalone).
@@ -197,94 +175,45 @@ Given expected root R, message m, and a strictly decoded signature
   the three children in order; node = H(child0 || child1 || child2).
 # Accept if and only if the final node equals R.
 
-Verification cost: 256 hashes for the revealed secrets, one hash over
-16,384 bytes for the leaf, and h hashes for the path. There are no
-secret-dependent branches and no algebraic operations. A carrier MUST
-also check that R matches its commitment (e.g. hash160(R) equals the
-lock) — Trifold verification alone only proves the signature is valid
-for ''some'' root, the one carried in the witness.
+Verification includes hashing the message, checking 256 revealed
+elements, hashing the 16,384-byte leaf key and recomputing h internal
+nodes. Matching a self-declared root alone cannot authorize a spend.
 
 ===Message binding===
 
-Trifold signs H(m); it does not define m. For transaction
-authorization the carrier MUST define m as a sighash committing at
-minimum to: all inputs being spent (or the specific input, with
-replay across inputs prevented), all outputs, amounts, and the lock
-descriptor/root commitment, in the style of BIP-341's tagged sighash.
-Signing a bare txid, a partial digest, or anything an attacker can
-replay onto a different transaction voids the scheme's security
-regardless of Trifold itself. The companion hash-locks draft defines
-such a sighash for PQH/QHTLC; any other carrier must do equivalent
-work and say so.
+Trifold computes H(m) once inside the signing and verification
+algorithms. For the companion hash-lock proposal, pass the 32-byte
+tagged message m from its Sighash section unchanged. The selected
+input, spent amounts and scripts, sequences, outputs, descriptor
+program and branch are bound by that profile. It accepts tree heights 1
+through 10. The standalone wire codec can represent heights up to 15.
 
-===One-time use and leaf reuse===
+The EXCAL transaction digest is different. Do not mix the test suites
+or infer Bitcoin acceptance from a successful EXCAL test.
 
-Each leaf MUST sign at most one message, ever, across all carriers,
-devices, backups, and restores. This is the scheme's central
-operational requirement and its sharpest edge.
+===One-time use===
 
-What reuse leaks, quantitatively: one signature reveals, at each of
-256 positions, the secret for the signed digest's bit. Two signatures
-from the same leaf on different messages reveal both secrets at every
-position where the two digests differ — about 128 of 256 positions
-for random digests (119 of 256 in the test-vector demonstration). At
-positions where the digests agree, only one secret is known. An
-attacker holding both signatures can forge a signature on any message
-whose digest matches the known bit at every agreeing position; for a
-random target digest that probability is about 2^-(agreeing
-positions), roughly 2^-128 — but the attacker does not need a random
-target. Transaction sighashes are grindable (nonce inputs, output
-ordering, fee tweaks), so the attacker searches transaction space
-until a sighash digest falls inside the forgeable set. With ~128
-agreeing positions that search is ~2^128, which is not practical;
-the real danger is cumulative: each additional reuse halves the
-agreeing set. After k signatures from one leaf, a position remains
-protected only if all k digests agreed there (probability 2^-(k-1)),
-so expected agreeing positions fall as 256 * 2^-(k-1): ~128 after 2
-signatures, ~64 after 3, ~32 after 4, ~1 after 9. Somewhere around
-4-6 reuses, sighash grinding becomes feasible, and at ~9 the leaf is
-effectively public. Reuse is therefore not "instantly fatal" the way
-ECDSA nonce reuse is, but it is monotonically and irreversibly
-fatal, and the margin is consumed silently. Wallets MUST treat any
-suspected reuse as compromise of that leaf and SHOULD treat it as
-compromise of operational discipline for the whole tree.
-
-Note also that a signature reveals the leaf's full public key and
-half its secrets to everyone, forever, including for leaves whose
-funds have moved. That is inherent to Lamport and is priced in.
+A leaf MUST be assigned to at most one signing operation across
+devices, carriers and restores. Retire the leaf on reservation even if
+no signature reaches the network. Treat possible reuse as a state
+incident and suspend the root until its reservation history is
+established. The illustrative reuse entry in the JSON is outside the
+conformance suite. It supplies no general threshold or proof of safety.
 
 ===State management===
 
-A conforming signer MUST:
+# Serialize reservations across all writers for a root. Before releasing signature material, atomically persist the root, fixed height and next unused index in durable storage. A local file lock coordinates only writers sharing the same file and lock discipline.
+# A reservation consumes its index permanently. An interruption, failed delivery, replacement, cancellation or reorganization never releases it. An uncertain result requires reconciliation before retry. Refuse exhausted trees.
+# Refuse signing when trusted state is missing, corrupt, mismatched or possibly stale. Creating a new root and restoring a previously used root MUST be distinct operations. Never initialize a restored root from a zero counter.
+# A restored device MUST remain unable to sign until it has reconciled with trustworthy reservation state outside the rollback domain of its backup. Exclude competing writers or use a common atomic allocator. If any earlier reservation could be missing, refuse. A local counter, block scan or mempool scan alone is insufficient. Offline and unconfirmed signatures may never appear there.
+# A fresh root protects future deposits only. Existing outputs require their original authorization or a separate recovery path committed at creation. A stateless fallback is outside this format. It cannot be added retroactively to existing outputs.
 
-* Persist next_index per root durably (atomic replace + fsync or
-  equivalent) and reserve-before-emit, as above.
-* Serialize signing per root with a process lock or equivalent, so
-  concurrent processes cannot reserve the same leaf.
-* Fail closed on corrupt, missing-after-use, or root-mismatched
-  state. Silently resetting a counter to 0 is a critical bug, not a
-  recovery path.
-* Treat backup-restore as a reuse hazard: restoring an old wallet
-  backup restores an old counter. A restored signer MUST either
-  advance its counter past every leaf that may have been used since
-  the backup (e.g. by scanning the chain for spent (root, index)
-  pairs), refuse to sign from restored state, or use fresh roots
-  after restore. "Restore and continue signing" without one of these
-  is non-conforming.
-
-EXCAL additionally enforces one-time use in consensus: validators
-carry the set of spent (root, index) pairs across the full chain and
-reject a second spend of any pair, and the wallet reserves pairs in a
-durable registry independent of wallet files, so a restored wallet
-still cannot re-sign a spent leaf. That is global state Bitcoin is
-unlikely to accept for this. The Bitcoin-carrier proposal therefore
-makes leaf uniqueness wallet-enforced, like ECDSA nonce uniqueness,
-with the reuse analysis above as the stated risk. Whether that is
-acceptable is a primary review question for this draft. A middle
-option — consensus rejection only of exact (root, index) reuse
-visible in the UTXO set's history — is still global state and is
-NOT proposed here; it is listed only so reviewers can weigh it
-explicitly. TBD pending discussion.
+EXCAL's spent-pair set is a separate deployment mechanism. It cannot
+record every off-chain release. The Bitcoin draft assigns no new global
+state. The local Python signer demonstrates file persistence and
+serialization. It is not a distributed recovery implementation. Review
+the recovery scenarios in the companion tests before considering any
+wallet integration.
 
 ===Size and cost by height===
 
@@ -296,125 +225,65 @@ explicitly. TBD pending discussion.
   10   59,049     25,252          ~6,313            30,233,088
   15   14,348,907 25,572          ~6,393            ~7.3e9 (impractical)
 
-*If carried in a SegWit witness at 1 weight unit per byte / 4.
-The path is a rounding error: 64h bytes of ~25 KB. Signature size is
-essentially height-independent, which is the one structural advantage
-of carrying the full one-time public key — capacity is nearly free
-in size, paid instead in key-generation time and state risk. Heights
-above ~10 are encodable but key generation is impractical without
-incremental/streaming tree construction (TBD); deployments SHOULD use
-h <= 8 and generate a fresh tree rather than a taller one.
+The virtual-byte column counts the payload alone at one WU per byte,
+divided by four. Witness framing, the base input and shared transaction
+overhead are additional. See the companion lock draft for the full
+input calculation. The height-15 row describes encoding capacity only.
 
-===Security analysis===
+===Security considerations===
 
-* '''Preimage resistance.''' Forging a signature for a fresh leaf
-  requires inverting SHA-256 on unrevealed secret elements or on tree
-  nodes. Classical security is ~256-bit preimage resistance for the
-  elements, bounded by the 128-bit effective level usually quoted for
-  hash-based schemes once multi-target and birthday considerations on
-  the root commitment are included; carriers committing via hash160
-  (as EXCAL PQH does) cap root-commitment security at 160 bits
-  classical / 80 bits Grover, which deployments must price in.
-* '''Grover.''' Quantum preimage search gives a quadratic speedup:
-  ~128-bit quantum security for 256-bit elements, ~80-bit for a
-  hash160 root commitment. There is no Shor surface: no group, no
-  period-finding structure, nothing for Shor's algorithm to act on.
-* '''Multi-target.''' An attacker targeting any of N leaves/roots
-  gains the usual multi-target factor; with 2^32 targets the
-  classical preimage cost per success falls by ~2^32. This argues
-  for the 256-bit seed and against hash160 root commitments at
-  Bitcoin scale (TBD: full 32-byte root commitment in the carrier).
-* '''State failure''' is the dominant practical risk, ahead of
-  cryptanalysis: counter rollback, backup restore, cloned VMs, and
-  concurrent signers all cause reuse. The state-management section
-  exists because this, not SHA-256, is what will actually break.
-* '''No proof.''' Trifold is a parameterization of Lamport + Merkle
-  (both well studied) with custom domain separators and the public
-  PATTERN constant. The composition has not been peer reviewed and
-  no security proof is claimed. Reviewers should treat the exact
-  derivation strings as unreviewed until they have reviewed them.
+This construction is experimental. Its concrete composition and seed
+expansion have no independent security proof here. Evaluate the carrier
+commitment, implementation, state persistence, entropy and recovery
+separately. Do not infer a security level solely from SHA-256 or from
+an absence of curve keys.
 
-===Comparison with XMSS, SPHINCS+, Winternitz===
+===Alternatives===
 
-Honest comparison: Trifold signatures (~25 KB) are much larger than
-XMSS (~2.5 KB at comparable heights) and Winternitz/WOTS+ (~1-2 KB),
-and larger than SPHINCS+ parameter sets aimed at small signatures,
-while SPHINCS+ is stateless and Trifold is stateful — the single
-most important operational difference. XMSS/SPHINCS+ also carry
-standardization (NIST) and years of review that Trifold does not.
-
-What Trifold offers in exchange: (1) minimal mechanism — no Winternitz
-chains, no checksum, no hypertree, no FORS; the whole scheme fits in
-this document and a few hundred lines of stdlib Python; (2) ternary
-tree: capacity 3^h vs 2^h, so a given leaf count needs ~37% fewer
-levels, at the cost of 2 siblings per level instead of 1 — path size
-64h vs 32h' bytes, a wash in bytes and irrelevant next to 24 KB of
-Lamport material; ternary is retained because the deployed EXCAL
-construction uses it, not because it is a breakthrough, and this
-draft does not claim otherwise; (3) no new signature-scheme
-standardization dependency: SHA-256 only, already consensus-critical
-in Bitcoin.
-
-If signature size or statelessness is the priority, XMSS/SPHINCS+
-win and this draft should lose. Trifold's case is simplicity,
-auditability, and a running deployment, for a narrow high-value
-spend path.
+Compare a stateless design such as SLH-DSA, a stateful scheme such as
+XMSS, and designs with separate recovery policies using the same
+workload. Compare the encoded signature, public data, complete
+transaction weight, generation and verification cost and behavior after
+backup loss. A ternary path has fewer levels at comparable capacity and
+carries two siblings per level. No size or security advantage follows
+from tree arity alone.
 
 ==Rationale==
 
-* '''Why Lamport, not Winternitz:''' Winternitz compresses the
-  signature by chaining, at the cost of checksum logic and more
-  places to be wrong. For a first hash-only carrier whose spends are
-  rare and large, size was traded for mechanism minimalism. A
-  Winternitz variant is an open parameter, not a silent upgrade:
-  changing the OTS changes every encoding and vector.
-* '''Why carry the full one-time public key:''' the alternative is
-  committing the leaf hash and carrying only revealed secrets plus a
-  proof the public key hashes correctly — but the verifier needs the
-  unrevealed halves to recompute the leaf hash, so they must be
-  carried or committed some other way. Carrying all 512 elements
-  (16 KB) is the simple, deployed choice. Compressing this is the
-  largest single size saving available and is TBD.
-* '''Why ternary:''' deployed compatibility and fewer levels; see
-  comparison. Not claimed as a security improvement.
-* '''Why a public PATTERN constant:''' historical, from the EXCAL
-  construction; it is domain separation by another name and adds no
-  entropy. Kept in vectors for compatibility; dropping it for
-  Bitcoin is an open parameter.
-* '''Why stateful at all:''' stateless hash-based signatures
-  (SPHINCS+) pay in size/complexity what Trifold pays in state
-  discipline. For a vault/migration path with disciplined wallets,
-  stateful was judged acceptable; reviewers may disagree, and the
-  state-management section is written so they can judge precisely.
+Lamport keys use a straightforward per-bit check. Carrying all 512
+public elements simplifies leaf reconstruction at a substantial cost
+in bytes. The ternary tree and public PATTERN constant preserve
+compatibility with the published examples. The constant adds no
+entropy. Switching to a compressed signature scheme would require a
+separate encoding and new vectors.
 
 ==Backward Compatibility==
 
-As a standalone scheme, Trifold changes nothing. Compatibility is a
-property of its carrier: under the companion hash-locks draft,
-Trifold witnesses appear only inside a new witness version's PQH/
-QHTLC spends, which old nodes see as anyone-can-spend outputs until
-activation, with the usual soft-fork miner-enforcement requirement.
-No existing output type, address, or signature is affected. Wallets
-that do not implement Trifold simply cannot spend Trifold-carried
-outputs; they must not be funded to such wallets pre-activation.
+Trifold alone introduces no new Bitcoin rules. The proposed carrier
+would require coordinated activation. A wallet MUST NOT fund outputs of
+the proposal before ACTIVE, including during LOCKED_IN. The recovery
+rules change signer behavior without altering the witness bytes.
 
 ==Reference Implementation==
 
-EXCAL (author-maintained Bitcoin fork), Python, stdlib only:
-trifold_lockbox.py (key generation, signing with persistent counter,
-verification), txpq.py (witness encode/decode, strict), txscript.py
-(PQH/QHTLC carrier validation), spent_leaf_registry.py (wallet +
-consensus spent-pair registry). PQH spendable since EXCAL height
-25,212; QHTLC later; 145,449 EXCAL swept into KNOT/PQH hash-only
-locks on 2026-12-19. Single implementation, small non-adversarial
-network, no independent audit, no formal proof. Test vectors below
-were generated from this code and re-verified against its verifier.
+The EXCAL repository provides trifold_lockbox.py for key generation and
+signing, txpq.py for the standalone codec, txscript.py for EXCAL
+validation and spent_leaf_registry.py for local state tracking. The
+published parameters enable PQH from height 25,212. These examples
+document a single experimental implementation. They do not establish
+live deployment history, safe device recovery or Bitcoin
+interoperability.
 
 ==Test Vectors==
 
 Machine-readable vectors: trifold-test-vectors.json (companion file).
-Seed for all vectors: SHA256("TRIFOLD BIP TEST VECTOR SEED - NOT A
-REAL KEY") — test only, never fund. Summary (full height-1 witness
+The legacy fixtures use one public test seed at two heights solely
+for deterministic reproduction. Never reuse a seed between real trees.
+The test seed is SHA256 of the following ASCII text without a newline.
+
+  TRIFOLD BIP TEST VECTOR SEED - NOT A REAL KEY
+
+Never fund these examples. Summary (full height-1 witness
 and all digests in the JSON):
 
 * keygen h=1: root
@@ -424,13 +293,11 @@ and all digests in the JSON):
 * keygen h=6: root
   2fff082789aa2ed0b4f450738a142237aeda94020cde9a0770313354fe616c1c
 * sign h=6 leaves 0 and 1: witnesses 24,996 bytes each, valid
-  (digests in JSON; regenerate from seed to compare).
+  (digests in JSON, regenerate from seed to compare).
 * Invalid, all rejected: wrong message; corrupted path byte; index
   3 at h=1 (beyond capacity); truncated witness; trailing byte;
   height 0; height 16.
-* Leaf-reuse demonstration: same leaf signing two messages reveals
-  both secrets at 119 of 256 positions (137 agreeing), matching the
-  reuse analysis.
+* One additional entry is an informational leaf-reuse demonstration. The verifier checks the other 12 cases, reconstructing five malformed inputs from the valid height-1 bytes. The generated height-6 encodings are compared by length and digest.
 
 ==Open parameters==
 
@@ -447,12 +314,6 @@ and all digests in the JSON):
 * Companion draft "Opcode-Free Hash Locks via Witness Version":
   PQH and QHTLC are Trifold carriers; this draft specifies the
   signature scheme they use.
-* BIP-360 (P2QRH): closest existing post-quantum output proposal;
-  witness-version coordination required. Trifold differs by being a
-  specified hash-only scheme with a running deployment, at much
-  larger witness size.
-* XMSS / SPHINCS+ (SLH-DSA): standardized alternatives; see
-  comparison. If the community prefers a standardized scheme, the
-  carrier design in the companion draft can be re-pointed, and this
-  draft's state-management analysis still applies to any stateful
-  choice.
+* [https://bips.dev/360/ BIP 360, Pay-to-Merkle-Root] retains script-tree spending and removes the Taproot key path. It leaves the signature scheme open.
+* [https://www.rfc-editor.org/rfc/rfc8554.html#section-9.2 RFC 8554, section 9.2] discusses persistence for a different stateful signature scheme.
+* [https://github.com/Holedozer1229/excalibur-chain/tree/master/bip-drafts Test data and companion drafts]
