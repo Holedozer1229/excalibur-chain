@@ -217,6 +217,11 @@ serialization. It is not a distributed recovery implementation. Review
 the recovery scenarios in the companion tests before considering any
 wallet integration.
 
+The experimental EXCAL CLI blocks wallet-owned signing after an
+explicit seed restore or when wallet provenance is unrecorded;
+this guard is not authoritative reconciliation or detection of
+complete machine or storage rollback for an otherwise fresh wallet.
+
 ===Size and cost by height===
 
   h    leaves     witness bytes   witness vbytes*   keygen secrets
@@ -239,6 +244,8 @@ expansion have no independent security proof here. Evaluate the carrier
 commitment, implementation, state persistence, entropy and recovery
 separately. Do not infer a security level solely from SHA-256 or from
 an absence of curve keys.
+State failure is the dominant practical risk: counter rollback,
+backup restore, cloned VMs, and concurrent signers all cause reuse.
 
 ===Alternatives===
 
@@ -288,6 +295,10 @@ has been no independent audit.
 ==Test Vectors==
 
 Machine-readable vectors: trifold-test-vectors.json (companion file).
+Run python3 bip-drafts/verify_trifold_vectors.py from the EXCAL checkout
+to verify the reference key generation, signing and decoding vectors
+with disposable test state. This does not exercise leaf reuse or
+constitute an independent implementation.
 The legacy fixtures use one public test seed at two heights solely
 for deterministic reproduction. Never reuse a seed between real trees.
 The test seed is SHA256 of the following ASCII text without a newline.
