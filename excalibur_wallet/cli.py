@@ -182,6 +182,7 @@ def cmd_wallet_restore(args):
         print(f"wallet restored from {len(shares)} SSS shares: {w.path}")
         print(f"first receive address: {w.receive_address()}")
         print("NOTE: restored from seed — there is no mnemonic to show.")
+        print("Trifold signing is disabled in this restored wallet.")
         return
     if args.mnemonic:
         try:
@@ -190,6 +191,7 @@ def cmd_wallet_restore(args):
             raise SystemExit(f"wallet restore: {e}")
         print(f"wallet restored from mnemonic: {w.path}")
         print(f"first receive address: {w.receive_address()}")
+        print("Trifold signing is disabled in this restored wallet.")
         return
     raise SystemExit("restore needs --shares ... or --mnemonic '...'.")
 
@@ -1559,6 +1561,12 @@ def cmd_wallet_qhtlc_create(args):
 
 def _qhtlc_spend(args, mode):
     w, _pw = _load_wallet(args)
+    seed_arg = args.claim_seed if mode == "claim" else args.refund_seed
+    if not seed_arg:
+        try:
+            w.require_trifold_signing()
+        except WalletError as e:
+            raise SystemExit(f"qhtlc {mode} refused: {e}") from None
     txid, vout = _parse_utxo_ref(args.utxo)
     entry = _find_wallet_utxo(args, w, txid, vout)
     rec = w.find_lock(entry["lock"])
@@ -1573,8 +1581,6 @@ def _qhtlc_spend(args, mode):
         # claim/refund seed delivered by the swap watcher for a lot
         # whose roots are not this wallet's — the seed is used for
         # this one spend and never stored).
-        seed_arg = (args.claim_seed if mode == "claim"
-                    else args.refund_seed)
         if seed_arg:
             try:
                 seed = bytes.fromhex(seed_arg)
@@ -1595,13 +1601,19 @@ def _qhtlc_spend(args, mode):
         else:
             res = build_qhtlc_refund(entry, dest_lock, args.fee, desc,
                                      key, height)
-    except (ValueError, TxBuildError, RuntimeError, SwapError) as e:
+    except (ValueError, TxBuildError, RuntimeError, SwapError, WalletError) as e:
         raise SystemExit(f"qhtlc {mode} refused: {e}")
     _print_tx_result(res)
 
 
 def cmd_wallet_pqh_address(args):
     w, _pw = _load_wallet(args)
+    if not w.trifold_signing_available:
+        if w.kind != "mnemonic":
+            raise SystemExit("pqh address: legacy wallets have no Trifold key")
+        print(f"PQH lock:     {w.pqh_address()}")
+        print("Read-only: Trifold signing is unavailable. Do not fund this lock.")
+        return
     key = w.trifold_key()
     print(f"Trifold root: {key.root.hex()}")
     print(f"PQH lock:     {w.pqh_address()}")
@@ -1617,13 +1629,16 @@ def cmd_wallet_pqh_spend(args):
         print("Re-run with --yes to accept that.")
         raise SystemExit(1)
     w, _pw = _load_wallet(args)
+    try:
+        key = w.trifold_key()
+    except WalletError as e:
+        raise SystemExit(f"pqh spend refused: {e}") from None
     txid, vout = _parse_utxo_ref(args.utxo)
     entry = _find_wallet_utxo(args, w, txid, vout)
     try:
         dest_lock = parse_lock_hex(args.dest)
         height = entry["tip_height"] + 1
-        res = build_pqh_spend(entry, dest_lock, args.fee,
-                              w.trifold_key(), height)
+        res = build_pqh_spend(entry, dest_lock, args.fee, key, height)
     except (ValueError, TxBuildError, RuntimeError) as e:
         raise SystemExit(f"pqh spend refused: {e}")
     _print_tx_result(res)
