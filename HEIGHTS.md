@@ -1,6 +1,6 @@
 # Sponsored Heights — Live Inventory
 
-Fork tip **65945** · via live RPC · board generated 2026-12-25 19:25 UTC · refreshed hourly.
+Fork tip **65948** · via live RPC · board generated 2026-12-25 19:31 UTC · refreshed hourly.
 
 Every height below is for sale at the price shown — the same
 price the payment watcher enforces (see [SPONSOR.md](SPONSOR.md)
@@ -12,9 +12,6 @@ sponsored block: height 25,889, delivered 2026-10-23).
 
 | Height | Price (sats) | Price (BTC) | Status |
 |-------:|-------------:|------------:|:-------|
-| 65947 | 21,000 | 0.00021 | OPEN |
-| 65948 | 21,000 | 0.00021 | OPEN |
-| 65949 | 21,000 | 0.00021 | OPEN |
 | 65950 | 21,000 | 0.00021 | OPEN |
 | 65951 | 21,000 | 0.00021 | OPEN |
 | 65952 | 21,000 | 0.00021 | OPEN |
@@ -132,6 +129,9 @@ sponsored block: height 25,889, delivered 2026-10-23).
 | 66064 | 21,000 | 0.00021 | OPEN |
 | 66065 | 21,000 | 0.00021 | OPEN |
 | 66066 | 21,000 | 0.00021 | OPEN |
+| 66067 | 21,000 | 0.00021 | OPEN |
+| 66068 | 21,000 | 0.00021 | OPEN |
+| 66069 | 21,000 | 0.00021 | OPEN |
 
 ## Dedications
 
