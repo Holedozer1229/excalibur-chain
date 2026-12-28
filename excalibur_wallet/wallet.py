@@ -18,7 +18,8 @@ Plaintext (inside the envelope):
    "seed_hex": str | null, "legacy_priv": hex | null,
    "legacy_pub": hex | null,
    "next_receive": int, "next_change": int,
-   "created": iso8601, "locks": [ ... HTLC/QHTLC descriptors ... ]}
+   "created": iso8601, "locks": [ ... HTLC/QHTLC descriptors ... ],
+   "trifold_signer_origin": "fresh"|"restored"}
 
 The mnemonic and seed live in memory only while the wallet is open.
 """
@@ -48,6 +49,7 @@ class Wallet:
         self._data = None          # plaintext dict (in memory only)
         self._seed = None          # bytes, mnemonic wallets only
         self._trifold = None       # lazy TrifoldKey
+        self._pqh_lock = None      # public lock, safe to cache
 
     # ------------------------------------------------------------ create
     @classmethod
@@ -62,14 +64,16 @@ class Wallet:
         if os.path.exists(w.path):
             raise WalletError(f"wallet already exists: {w.path} "
                               f"(use load, or delete it explicitly)")
-        if mnemonic is None:
+        generated_here = mnemonic is None
+        if generated_here:
             mnemonic = generate_mnemonic(128 if words == 12 else 256)
         seed = mnemonic_to_seed(mnemonic)
         w._data = {"format": FORMAT, "network": network, "kind": "mnemonic",
                    "mnemonic": mnemonic, "seed_hex": seed.hex(),
                    "legacy_priv": None, "legacy_pub": None,
                    "next_receive": 0, "next_change": 0,
-                   "created": _now_iso(), "locks": []}
+                   "created": _now_iso(), "locks": [],
+                   "trifold_signer_origin": "fresh" if generated_here else "restored"}
         w._seed = seed
         w._save(passphrase)
         return w, mnemonic
@@ -90,7 +94,8 @@ class Wallet:
                    "mnemonic": None, "seed_hex": seed.hex(),
                    "legacy_priv": None, "legacy_pub": None,
                    "next_receive": 0, "next_change": 0,
-                   "created": _now_iso(), "locks": []}
+                   "created": _now_iso(), "locks": [],
+                   "trifold_signer_origin": "restored"}
         w._seed = seed
         w._save(passphrase)
         return w
@@ -120,7 +125,8 @@ class Wallet:
         with open(w.path) as f:
             blob = json.load(f)
         try:
-            if wallet_crypto.is_encrypted_wallet(blob):
+            encrypted = wallet_crypto.is_encrypted_wallet(blob)
+            if encrypted:
                 pt = wallet_crypto.decrypt_bytes(blob, passphrase)
                 data = json.loads(pt.decode())
             else:
@@ -129,6 +135,8 @@ class Wallet:
             raise WalletError(f"cannot open wallet: {e}")
         if not isinstance(data, dict) or data.get("format") != FORMAT:
             raise WalletError("not an excalibur wallet file")
+        if not encrypted:
+            data.pop("trifold_signer_origin", None)
         w._data = data
         if data.get("kind") == "mnemonic" and data.get("seed_hex"):
             w._seed = bytes.fromhex(data["seed_hex"])
@@ -232,28 +240,47 @@ class Wallet:
         return seen
 
     # ------------------------------------------------------------ trifold
-    def trifold_key(self):
-        """The wallet's Trifold (PQH/QHTLC) key, built lazily.
+    @property
+    def trifold_signing_available(self) -> bool:
+        """Whether this wallet is eligible for ordinary stateful signing.
 
-        Building the ternary tree (729 leaves) takes a few seconds;
-        the key is cached for the process lifetime. The leaf counter
-        persists in <datadir>/trifold_state.json and the chain's
-        spent-leaf registry is the second guard — a mnemonic restore
-        rebuilds the same root but never resets either counter."""
+        This provenance gate handles explicit seed restore and legacy files
+        with unknown provenance. It is not a rollback detector for full
+        filesystem snapshots and cannot authorize recovery of an old root.
+        """
+        return (self.kind == "mnemonic"
+                and self._data.get("trifold_signer_origin") == "fresh")
+
+    def require_trifold_signing(self):
+        if not self.trifold_signing_available:
+            raise WalletError(
+                "Trifold signing unavailable: this wallet was restored or "
+                "has unknown signer provenance. Independently current "
+                "reservation state is required; this wallet does not "
+                "implement reconciliation. Existing funds were not moved.")
+
+    def _derive_trifold_key(self, state_path=None):
         if self.kind != "mnemonic":
-            raise WalletError("legacy wallets have no Trifold key "
-                              "(import a mnemonic wallet for PQH)")
+            raise WalletError("legacy wallets have no Trifold key")
+        from trifold_lockbox import TrifoldKey
+        return TrifoldKey(
+            trifold_seed(self._seed), height=6, state_path=state_path)
+
+    def trifold_key(self):
+        """Return a signing key only for a locally generated wallet."""
+        self.require_trifold_signing()
         if self._trifold is None:
-            from trifold_lockbox import TrifoldKey
-            state_path = os.path.join(self.datadir, "trifold_state.json")
-            self._trifold = TrifoldKey(
-                trifold_seed(self._seed), height=6, state_path=state_path)
+            self._trifold = self._derive_trifold_key(
+                os.path.join(self.datadir, "trifold_state.json"))
         return self._trifold
 
     def pqh_lock(self) -> bytes:
-        """The wallet's PQH receive lock: 0x02 + hash160(Trifold root)."""
+        """Read the PQH lock without authorizing signing or touching state."""
         from txscript import lock_pqh_for_root
-        return lock_pqh_for_root(self.trifold_key().root)
+        if self._pqh_lock is None:
+            key = self._trifold or self._derive_trifold_key()
+            self._pqh_lock = lock_pqh_for_root(key.root)
+        return self._pqh_lock
 
     def pqh_address(self) -> str:
         return self.pqh_lock().hex()
