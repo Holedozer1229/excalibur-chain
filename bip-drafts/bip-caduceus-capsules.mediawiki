@@ -7,30 +7,20 @@
   Type: Specification
   Assigned: ?
   License: BSD-2-Clause
+  Discussion: 2026-12-19: https://groups.google.com/g/bitcoindev/c/4mX3bzvFmz4
 </pre>
 
 ==Abstract==
 
-This BIP specifies CADUCEUS, an application-layer JSON capsule
-format for carrying labeled state references between chains,
-anchored to UTXO labels in the style of BIP-143 and message
-attestations in the style of BIP-322, with optional post-quantum
-signature metadata. It defines a deterministic state-vector mapping
-(Canon 1), required attestation labels (Canon 2), invariance of
-geometric metadata across relaying (Canon 3), and optional advisory
-post-quantum signatures (Canon 4).
+CADUCEUS is an application-layer JSON envelope for labeled state
+references. It distinguishes structural validation, a source
+attestation over a defined message, and verification of referenced
+outputs against a chain view. State geometry is opaque metadata. No
+Bitcoin consensus changes or activation are proposed.
 
-This proposal makes NO consensus change, requires no activation,
-and can be implemented by wallets, relayers, and bridges today.
-Nothing in this draft claims a BIP number, assignment, review, or
-adoption. The format was previously self-published by the author
-under the label "BIP-369" (BitcoinTalk topic 5582787, May 2026);
-that label was never an assigned BIP number — BIP numbers are
-assigned by the BIP editors, not by authors — and it is retained
-in this document only as a historical reference and as a legacy
-wire-format value (see "Legacy label"). The number for this draft,
-if any, is to be assigned by the editors after mailing-list
-discussion.
+This draft has no assigned BIP number. The version 1 string "369" comes
+from an earlier forum publication and is kept only for compatibility
+with that wire format.
 
 ==Copyright==
 
@@ -38,27 +28,21 @@ This document is licensed under the BSD 2-Clause license.
 
 ==Motivation==
 
-Cross-chain relayers and bridges need a common envelope for
-"this labeled state on chain A corresponds to that labeled state
-on chain B", where the labels bind to concrete UTXOs and signed
-attestations rather than to free-text claims. CADUCEUS provides
-that envelope with strict validation rules, so that a receiving
-application can check capsule structure, label shape, and metadata
-invariance mechanically, and can optionally check that referenced
-UTXOs exist in its own view of a chain. The geometric vocabulary
-in the format ("wormhole pulse", direction vectors, proper time)
-is carried as opaque, invariant metadata: this BIP enforces that
-the metadata does not change under relaying; it asserts no physics.
+A relayer needs to identify the source and destination, preserve
+metadata and refer to a specific output. A signed payload lets a
+receiver verify who authorized those fields against a trusted script.
+Checking the referenced chain state requires separate evidence.
 
 ==Specification==
 
 ===Capsule format===
 
 A capsule is a JSON object with exactly these top-level fields
-(additional fields MUST be rejected by strict validators; the
-reference implementation is the arbiter until this text and the
-code are reconciled line by line):
+and the listed nested fields. Reject unknown and duplicate keys at every
+level. Reject missing fields unless marked optional. Apply duplicate
+checks when decoding raw JSON, before constructing a dictionary.
 
+<pre>
   {
     "version": "1",
     "bip": "369",
@@ -70,7 +54,7 @@ code are reconciled line by line):
     "state": {
       "type": "hexagram_64d" | "epr_128d" | "caduceus_256d",
       "index": <integer, 0 <= index < dimension>,
-      "canonical_label": "bip-322_<tag>:<payload>",
+      "canonical_label": "bip-322_TAG:PAYLOAD",
       "entanglement_chain_labels": ["<label>", ...],
       "geometric_meta": {
         "proper_time_fs": <non-negative integer>,
@@ -80,10 +64,11 @@ code are reconciled line by line):
     },
     "signatures": {
       "source_chain": "<non-empty string>",
-      "relayer": "<string, optional>",
-      "post_quantum": "<string, optional>"
+      "relayer": "<non-empty string, optional>",
+      "post_quantum": "<non-empty string, optional>"
     }
   }
+</pre>
 
 State families and dimensions: hexagram_64d = 64, epr_128d = 128,
 caduceus_256d = 256. index MUST satisfy 0 <= index < dimension.
@@ -103,28 +88,31 @@ to smuggle unversioned variants.
 
 ===Canon 1 — deterministic state mapping===
 
-The state vector for (type, index) is a pure function, identical
-on every system: expand SHA256("bip-369/<type>/<index>") by
-counter-mode hashing (SHA256(seed || counter32be)) into dimension
-values in [-1, 1], then L2-normalize. No platform floating-point
-input, randomness, or external data is involved; the only
-floating-point step is the final normalization of exactly
-specified inputs. Optional parameters, if used, are folded into
-the seed as canonical JSON (sorted keys, compact separators)
-hashed with the base seed. The exact construction is defined by
-state_vector() in the reference implementation and MUST be
-reproduced byte-for-byte by independent implementations; test
-vectors pin it.
+The signed fields are the state type and index together with the other
+envelope metadata. The derived vector is a local display or analysis
+aid. Start with SHA256 of the ASCII text "bip-369/TYPE/INDEX" using
+decimal index without leading zeros. For counters starting at 0, hash
+that seed followed by a four-byte big-endian counter. Read each block
+as four big-endian unsigned 64-bit integers u, map each to 2*(u/2^64)-1
+and stop at the family dimension. Divide by the Euclidean norm.
+Normalized floating-point components do not enter signatures, capsule
+digests or validation. Version 1 uses no optional derivation
+parameters.
 
 ===Canon 2 — canonical attestation labels===
 
-canonical_label MUST match ^bip-322_[a-z0-9]+:.+$ (a BIP-322-style
-attestation label). entanglement_chain_labels MUST be a non-empty
-list, each entry matching either
-^bip-143_segwit:[0-9a-fA-F]{64}:[0-9]+$ (a UTXO reference:
-txid and vout) or the bip-322 label shape above. At least the
-canonical label and one entanglement label are required; a
-capsule without attestation labels MUST be rejected.
+Match the whole string. The canonical label must have the form
+bip-322_TAG:PAYLOAD, with a nonempty lowercase ASCII alphanumeric
+tag and a nonempty single-line payload. The entanglement list must be
+nonempty. Each label must use that form or bip-143_segwit:TXID:VOUT
+with 64 hexadecimal digits in internal byte order and one through ten
+ASCII decimal digits representing a uint32 output index.
+
+These are CADUCEUS labels. BIP 143 defines a transaction signature
+digest. BIP 322 specifies message proofs. Neither standard assigns
+these label strings or establishes the existence of a referenced UTXO.
+An application must obtain its expected source identity and challenge
+script from trusted context.
 
 ===Canon 3 — metadata invariance===
 
@@ -135,100 +123,103 @@ emit capsules whose geometric metadata changed in transit. This
 canon enforces invariance of the metadata; it does not interpret
 it.
 
-===Canon 4 — post-quantum signatures (advisory)===
+===Canon 4 and source authentication===
 
-signatures.post_quantum is OPTIONAL. If present it MUST be a
-non-empty string. This BIP does not define a post-quantum
-signature scheme and validators MUST NOT treat presence of this
-field as verification of anything. It is a reserved slot so that
-capsules can carry PQ signatures once a scheme is standardized
-elsewhere. signatures.source_chain (the BIP-322-style attestation)
-is REQUIRED and MUST be a non-empty string; verifying that
-attestation against the referenced key/message is the receiving
-application's responsibility under BIP-322 rules and is out of
-scope for capsule structural validation.
+signatures.source_chain MUST be a nonempty string for structural
+acceptance. A receiving application MUST separately verify the BIP 322
+attestation using the message below and its independently established
+source script before trusting the state. Treat unsupported formats,
+missing evidence and inconclusive verification as unauthenticated. A
+valid signature proves neither UTXO availability nor cross-chain
+settlement.
 
-===Canonical encoding and digest===
+The optional relayer and post_quantum fields must be nonempty strings
+if present. This draft defines no verification policy for them. Their
+presence is never proof of authorization.
 
-The canonical encoding of a capsule is JSON with sorted keys and
-compact separators, UTF-8 encoded. The capsule digest is the
-SHA256 hex digest of the canonical encoding. Attestations sign
-over the canonical encoding.
+===Encoding, message and digest===
 
-===Relay validation and emission===
+Let C(x) be the canonical UTF-8 encoding. Version 1 fixes the reference
+serialization to the following Python 3.12 JSON settings.
+Implementations must reproduce the exact bytes. Preserve array order
+and distinguish integers from floating-point numbers. Reject nonfinite
+numbers and duplicate object keys at parse time. No leading byte-order
+mark or trailing newline is present in C(x).
 
-A relayer MUST validate the capsule structurally (all canons).
-Optionally, if it has a UTXO-set view of the relevant chain, it
-MUST check that every bip-143_segwit label references an existing
-UTXO (txid in internal byte order, vout) and reject the capsule
-otherwise. On success it emits a destination-chain state event
-carrying source/destination identifiers, state type and index,
-the invariant geometric metadata, the canonical label, and the
-capsule digest. Re-targeting changes only networks.destination
-and MUST preserve geometric metadata (Canon 3).
+<pre>
+C(x) = json.dumps(x, sort_keys=True, ensure_ascii=True, allow_nan=False,
+                  separators=(",", ":")).encode("utf-8")
+unsigned = {k: v for k, v in capsule.items() if k != "signatures"}
+message = ASCII("CADUCEUS/v1") || 0x0a || C(unsigned)
+capsule_digest = lowercase_hex(SHA256(C(capsule)))
+</pre>
+
+Pass the exact message bytes to BIP 322. Omit the entire signatures
+object during signing. The version, legacy identifier, all three network identifiers,
+state and metadata are covered. The complete envelope digest includes
+signatures and identifies a particular transport object. Never
+substitute that digest for the signing message.
+
+===Relay and destination changes===
+
+Validate the structure and check every referenced outpoint against a
+trusted view of its source chain before acting. If no chain view is
+available, label the result as structural only. A relay event may carry
+the network identifiers, state type, index, canonical label, unchanged
+metadata and full capsule digest. An event alone confers no authority.
+
+Changing the destination changes the signed message. Preserve the
+geometric metadata, clear all signatures, and obtain a new source
+attestation before relay. The unsigned intermediate object with an
+empty signatures map MUST fail final validation. Recheck authorization
+after any covered field changes.
 
 ==Rationale==
 
-A strict, mechanically checkable envelope is preferable to ad-hoc
-bridge message formats: label shapes are regex-pinned, numeric
-ranges are exact, and metadata invariance is testable. Keeping
-the format at the application layer means it can be adopted
-incrementally by any pair of chains without consensus risk.
-Carrying geometric metadata as opaque invariant data preserves
-the author's original design intent without asking validators to
-endorse any physical claim.
+Separating the unsigned payload from the transport digest avoids
+signing a value that contains its own proof. Requiring
+destination-specific authorization makes a change of destination
+visible to the source signer.
 
 ==Backward Compatibility==
 
-No consensus, wallet, or network compatibility is affected; this
-is an application-layer format. Version "1" capsules, including
-the legacy "369" field value, remain valid under this
-specification.
+The version 1 identifier and canonical digest remain stable for
+existing well-formed examples. Strict readers reject unknown fields.
+Older placeholder proofs or attestations without this signing
+convention must be reissued before they can be trusted. This revision
+does not automatically migrate any existing capsule.
 
 ==Reference Implementation==
 
-caduceus.py (author's repository; pure Python standard library),
-with tests in test_caduceus.py. The implementation validates the
-four canons, builds capsules, computes canonical encodings and
-digests, performs relay validation/emission, and enforces Canon 3
-invariance. Honest limits, also stated in the code: Canon 4 PQ
-signatures are not verified (no scheme defined); BIP-322
-attestation verification is delegated to the application; the
-geometric vocabulary is metadata, not physics. Test vectors
-accompanying this package (test-vectors.json) include a valid
-capsule with digest
-7fbe9ec39fd072d93705608d31fbdfcc6dbfa18e7f22c55ca9edaa37d6ffac15
-and an invalid capsule rejected for a malformed canonical label,
-both generated and checked against the reference implementation
-on 2026-12-19.
+The repository module caduceus.py provides parse_capsule() for raw
+JSON and validate_capsule() for decoded objects. It handles
+optional output lookup, signing_bytes(), canonical_bytes(),
+capsule_digest() and retunnel(). Its event helper emits structural data
+only. Applications remain responsible for authentication and for chain
+checks. The test-only BIP 322 verifier supports only the simple P2WPKH
+example.
+
+==Test Vectors==
+
+test-vectors.json contains two structural cases. The accepted example
+uses a placeholder signature and pins the transport digest.
+caduceus-bip322.json contains a separate signed example with a
+disposable key, the exact message, expected P2WPKH challenge, BIP 322
+virtual transaction hashes and the BIP 143 signing digest. Its source
+proof uses the smp prefix. The labels are synthetic. The fixture makes
+no claim about any real UTXO.
 
 ==Security Considerations==
 
-Capsules are claims, not proofs: structural validity does not
-establish that the referenced state is genuine. Receivers MUST
-verify BIP-322 attestations and UTXO references against their own
-chain view before acting on a capsule, and MUST NOT treat the
-advisory post_quantum field as authentication. Relayers are
-trusted only for transport; Canon 3 invariance detects metadata
-tampering between capsule construction and emission, but a
-malicious originator can construct a capsule with arbitrary
-metadata in the first place. Digest/canonical-encoding rules
-prevent encoding malleability for signed capsules.
-
-==Open parameters==
-
-1. Whether the legacy "369" wire value is retained in a future
-   version, and what replaces it.
-2. Whether strict validators reject unknown fields (reference
-   implementation behaviour to be reconciled with this text).
-3. A standardized post-quantum signature scheme for Canon 4,
-   once one exists to reference.
+A capsule can describe a false claim even if correctly signed. Verify
+the expected identity, source, destination and application policy
+independently. Enforce any required replay protection at the
+application layer. Do not rely on JSON shape, local labels, an
+arbitrary challenge supplied by a sender or the optional post_quantum
+field to release assets.
 
 ==References==
 
-* BIP-3 (BIP process), BIP-143 (SegWit sighash/labels context),
-  BIP-322 (generic signed message format).
-* Reference implementation: caduceus.py and test_caduceus.py in
-  the author's repository. Historical self-published draft:
-  BitcoinTalk topic 5582787 (May 2026), label "BIP-369"
-  (not an assigned BIP number).
+* [https://bips.dev/3/ BIP 3] and [https://bips.dev/143/ BIP 143]
+* [https://bips.dev/322/ BIP 322, Generic Signed Message Format]
+* [https://github.com/Holedozer1229/excalibur-chain/tree/master/bip-drafts Review fixtures and examples]

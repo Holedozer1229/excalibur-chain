@@ -1,0 +1,41 @@
+{
+  "purpose": "Disposable P2WPKH example only. The UTXO labels are synthetic. Never fund this challenge.",
+  "capsule": {
+    "version": "1",
+    "bip": "369",
+    "networks": {
+      "source": "bitcoin_mainnet",
+      "destination": "excalibur_mainnet",
+      "relayer": "vector-relayer"
+    },
+    "state": {
+      "type": "hexagram_64d",
+      "index": 42,
+      "canonical_label": "bip-322_example:bitcoin-test-1",
+      "entanglement_chain_labels": [
+        "bip-143_segwit:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd:1"
+      ],
+      "geometric_meta": {
+        "proper_time_fs": 1000,
+        "direction": [
+          0.1,
+          0.2,
+          0.3
+        ],
+        "wormhole_pulse_id": "pulse_vector1"
+      }
+    },
+    "signatures": {
+      "source_chain": "smpAkcwRAIgTy8yWMYWiw/LARBhMDgOD6qEGBuXRy31VVKNaYmcPo4CIC1ZF1JJMiaHIbXUZ6BlFSSdqzPCQhWW5f0qE6asvuDrASECBpM4trniu0NpFyUF4ofX7AeOnqGeSg/BKYP8Y4AIbPs="
+    }
+  },
+  "expected_script_pubkey": "0014f380f6687856da363ba5d9848794319aca23804a",
+  "message_hex": "43414455434555532f76310a7b22626970223a22333639222c226e6574776f726b73223a7b2264657374696e6174696f6e223a22657863616c696275725f6d61696e6e6574222c2272656c61796572223a22766563746f722d72656c61796572222c22736f75726365223a22626974636f696e5f6d61696e6e6574227d2c227374617465223a7b2263616e6f6e6963616c5f6c6162656c223a226269702d3332325f6578616d706c653a626974636f696e2d746573742d31222c22656e74616e676c656d656e745f636861696e5f6c6162656c73223a5b226269702d3134335f7365677769743a636463646364636463646364636463646364636463646364636463646364636463646364636463646364636463646364636463646364636463646364636463643a31225d2c2267656f6d65747269635f6d657461223a7b22646972656374696f6e223a5b302e312c302e322c302e335d2c2270726f7065725f74696d655f6673223a313030302c22776f726d686f6c655f70756c73655f6964223a2270756c73655f766563746f7231227d2c22696e646578223a34322c2274797065223a22686578616772616d5f363464227d2c2276657273696f6e223a2231227d",
+  "expected": {
+    "message_hash": "56bc364a70860d82434c1180dd8d363ad1fe62736c985300eeb61e1a859533cf",
+    "to_spend_tx_hash": "45057cb30a85c1724f9c83aa3b8d95f86a25c501419af0ac47aeaafadac54c6e",
+    "to_sign_tx_hash": "b265558675b2aefc8878ad3048bef98db876c75c2bcb1dcde32756c7511e5e24",
+    "bip143_digest": "bc2ebcb0a009b328bc19da5e28501abf85325ad8cbebdf04fdec0ce84c4b38ad"
+  },
+  "capsule_digest": "f5422892e139ae4a4859e285b2d37980881fdeb7576f71984f65567259b10e30"
+}
