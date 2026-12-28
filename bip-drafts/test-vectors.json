@@ -1,7 +1,8 @@
 {
   "generated": "2026-12-19",
-  "source": "EXCAL reference code in ~/workspace/excalibur-public (txscript.py, txpq.py, trifold_lockbox.py, knot_math.py) and ~/workspace/caduceus.py",
-  "warning": "Deterministic test keys/secrets only. Never fund these locks. EXCAL wire format (scriptSig-carried witness, legacy sighash); Bitcoin adaptation in the BIP draft changes carriage to SegWit witness stack and sighash to a BIP-341-style tagged sighash, so spend_tx_hex will differ under the proposed Bitcoin rules while lock/descriptor encodings carry over.",
+  "revised": "2026-12-22",
+  "source": "EXCAL repository modules txscript.py, txpq.py, trifold_lockbox.py, knot_math.py and caduceus.py",
+  "warning": "Public test data only. Never fund these locks. Transactions use legacy EXCAL serialization and sighash. Capsule examples here check structure only. See bitcoin-sighash.json and caduceus-bip322.json for separate draft examples.",
   "consensus_lock_vectors": [
     {
       "name": "pkh-valid",
@@ -269,11 +270,11 @@
       "spend_tx_hex": "01000000018b4916458ee5abe1c3182fa05f0ab85ab81b4e281f7d6d1cf7917c04381f1c380000000038d9dfbef14dc85f2d1672fc27c8dddafe02030032800000000721c8300e59dce12151a0aa1b8143e275ed69b1e73a7dd88a93fcb25dd46945ffffffff0118ddf5050000000001ff00000000",
       "prev_txid_internal_hex": "8b4916458ee5abe1c3182fa05f0ab85ab81b4e281f7d6d1cf7917c04381f1c38",
       "input_value_sats": 100000000,
-      "height": 51569,
+      "height": 44519,
       "expected": "reject",
       "validator_result": "reject",
       "validator_reason": "input 0: non-standard scriptPubKey",
-      "notes": "EXCAL KNOT_ACTIVATION=51570"
+      "notes": "One block before the published EXCAL KNOT_ACTIVATION=44520. Same transaction as knot-valid."
     }
   ],
   "caduceus_vectors": [
