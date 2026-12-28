@@ -8,6 +8,7 @@
   Assigned: ?
   License: BSD-2-Clause
   Discussion: 2026-12-19: https://groups.google.com/g/bitcoindev/c/TGe3OkGRcG0
+  Discussion: 2026-12-20: https://delvingbitcoin.org/t/bip-drafts-opcode-free-hash-locks-trifold-hash-based-signatures-running-on-a-live-fork/3863
 </pre>
 
 ==Abstract==
@@ -28,9 +29,6 @@ Its Consensus layer designation describes that intended use. The
 published EXCAL code is a separate, single Python implementation.
 Neither draft has an assigned BIP number.
 
-==Copyright==
-
-This document is licensed under the BSD 2-Clause license.
 
 ==Motivation==
 
@@ -199,6 +197,10 @@ no signature reaches the network. Treat possible reuse as a state
 incident and suspend the root until its reservation history is
 established. The illustrative reuse entry in the JSON is outside the
 conformance suite. It supplies no general threshold or proof of safety.
+Each reuse reveals the complementary secret at roughly half the bit
+positions not yet exposed; in the author's local analysis, forgery
+against a leaf becomes practical after roughly 4-6 signatures from
+that leaf. Treat any reuse as catastrophic, not as a budget.
 
 ===State management===
 
@@ -274,6 +276,15 @@ document a single experimental implementation. They do not establish
 live deployment history, safe device recovery or Bitcoin
 interoperability.
 
+The reference implementation and test vectors are maintained at
+[https://github.com/Holedozer1229/excalibur-chain the EXCAL repository],
+with this draft, its companion and the machine-readable vectors in
+[https://github.com/Holedozer1229/excalibur-chain/tree/master/bip-drafts bip-drafts].
+As live-usage evidence only: the EXCAL chain exceeded 70,000 blocks as
+of 2026-12-28, with PQH outputs spendable by Trifold witnesses since
+height 25,212. Testing is local to the author's implementation; there
+has been no independent audit.
+
 ==Test Vectors==
 
 Machine-readable vectors: trifold-test-vectors.json (companion file).
@@ -317,3 +328,7 @@ and all digests in the JSON):
 * [https://bips.dev/360/ BIP 360, Pay-to-Merkle-Root] retains script-tree spending and removes the Taproot key path. It leaves the signature scheme open.
 * [https://www.rfc-editor.org/rfc/rfc8554.html#section-9.2 RFC 8554, section 9.2] discusses persistence for a different stateful signature scheme.
 * [https://github.com/Holedozer1229/excalibur-chain/tree/master/bip-drafts Test data and companion drafts]
+
+==Copyright==
+
+This document is licensed under the BSD 2-Clause license.

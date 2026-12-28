@@ -8,6 +8,7 @@
   Assigned: ?
   License: BSD-2-Clause
   Discussion: 2026-12-19: https://groups.google.com/g/bitcoindev/c/4mX3bzvFmz4
+  Discussion: 2026-12-20: https://delvingbitcoin.org/t/bip-drafts-opcode-free-hash-locks-trifold-hash-based-signatures-running-on-a-live-fork/3863
 </pre>
 
 ==Abstract==
@@ -27,9 +28,6 @@ Bitcoin rules. The digest examples below define a candidate format for
 review. No version or activation parameters are assigned. No security
 proof, Bitcoin deployment or independent security audit is claimed.
 
-==Copyright==
-
-This document is licensed under the BSD 2-Clause license.
 
 ==Motivation==
 
@@ -311,6 +309,18 @@ exclusion is intentional. The published Python examples omit full
 Bitcoin transaction validation. EXCAL operation at small scale cannot
 establish Bitcoin readiness.
 
+The reference implementation and test vectors are maintained at
+[https://github.com/Holedozer1229/excalibur-chain the EXCAL repository],
+with this draft, its companion and the machine-readable vectors in
+[https://github.com/Holedozer1229/excalibur-chain/tree/master/bip-drafts bip-drafts].
+As live-usage evidence only: the EXCAL chain exceeded 70,000 blocks as
+of 2026-12-28, and at block 70,033 a transaction swept 3,700 EXCAL
+from early anyone-spend OPEN-lock coinbases into 37 KNOT locks. That
+sweep used the EXCAL-only KNOT lock excluded above; it evidences
+hash-lock operation on that chain, not Bitcoin readiness. Testing is
+local to the author's implementation; there has been no independent
+audit.
+
 ==Security Considerations==
 
 The hash-based paths rely on correct key generation, tree verification,
@@ -387,3 +397,7 @@ Summary (lock = EXCAL 21-byte lock; witness length in bytes):
 * [https://bips.dev/340/ BIP 340], [https://bips.dev/341/ BIP 341], [https://bips.dev/350/ BIP 350], [https://bips.dev/360/ BIP 360] and [https://bips.dev/361/ BIP 361].
 * [https://github.com/Holedozer1229/excalibur-chain/tree/master/bip-drafts Companion draft, review code and test vectors]
 * [https://github.com/Holedozer1229/excalibur-chain/blob/15401c3a2d61c038ad7fe6afeb58de14bf35d5d2/genesis_fork.py EXCAL network parameter snapshot]
+
+==Copyright==
+
+This document is licensed under the BSD 2-Clause license.
