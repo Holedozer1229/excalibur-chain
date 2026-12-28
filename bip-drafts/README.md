@@ -1,27 +1,58 @@
 # EXCAL discussion drafts
 
-The December 19, 2026 posts on bitcoindev describe three unnumbered proposals. The December 22 revisions update the draft specifications, examples and CADUCEUS helpers. EXCAL consensus rules are unchanged. No Bitcoin deployment, witness version or BIP number has been assigned.
+Unnumbered discussion drafts. No Bitcoin deployment, witness version or
+BIP number has been assigned, and no audit or security proof is claimed.
+Testing is local to the author's implementation.
 
-| Draft | Discussion | What changed |
+December 28, 2026 revision: after bitcoin/bips PRs #2441/#2442 were
+closed by the editor as premature (mailing-list discussion first,
+iterate near-final), the drafts were corrected in this repository only.
+Nothing was commented, reopened or pushed to bitcoin/bips. Changes:
+PKH/HTLC Schnorr types cut (PQH + QHTLC only, full-width roots, CLTV
+refund semantics, dispatch table and cheap-checks-first validation,
+sighash tag `HashLock/Sighash`); Trifold frozen as a distinct Bitcoin
+profile (no PATTERN, height-bound leaf seeds, pair-hash leaf
+compression, tagged hashes, h 1..10, witness 16420+64h bytes) with a
+standalone verifier and new vectors. EXCAL legacy encodings/vectors are
+kept separate and labelled legacy. The published EXCAL code's
+KNOT_ACTIVATION=44520 disagrees with the reported live activation
+51570; that discrepancy is disclosed in the drafts, not asserted away.
+
+| Draft | Discussion | What it defines |
 | --- | --- | --- |
-| [Opcode-free hash locks](bip-opcode-free-hash-locks.mediawiki) | [Locks thread](https://groups.google.com/g/bitcoindev/c/4mX3bzvFmz4) | Excludes EXCAL KNOT from the proposed Bitcoin paths. Defines a candidate message and branch encoding, compares P2MR and corrects weight and activation language. |
-| [Trifold](bip-trifold-signatures.mediawiki) | [Signature thread](https://groups.google.com/g/bitcoindev/c/TGe3OkGRcG0) | Requires trustworthy reservation state after a restore. Distinguishes codec limits from the proposed carrier and narrows security claims. |
+| [Opcode-free hash locks](bip-opcode-free-hash-locks.mediawiki) | [Locks thread](https://groups.google.com/g/bitcoindev/c/4mX3bzvFmz4) | PQH + QHTLC fixed formats under a future witness version; honest P2MR/BIP-360 comparison (~1% byte saving, verifier simplicity is the only claim). |
+| [Trifold](bip-trifold-signatures.mediawiki) | [Signature thread](https://groups.google.com/g/bitcoindev/c/TGe3OkGRcG0) | Stateful hash-based signatures, Bitcoin profile; dominated on size vs XMSS/SLH-DSA/SHRINCS, niche is verifier simplicity. Single-device, no static-seed restore. |
 | [CADUCEUS](bip-caduceus-capsules.mediawiki) | [Applications discussion](https://groups.google.com/g/bitcoindev/c/4mX3bzvFmz4) | Separates the source message from the full envelope digest. A destination change requires new authorization. |
 
 ## Reproduce offline
 
-From the repository root with Python 3.12 and the standard library, run
+From the repository root with Python 3 and the standard library:
 
 ```sh
+python3 -B bip-drafts/verify_trifold_vectors.py
 python3 -B bip-drafts/verify_vectors.py
-python3 -B -m unittest discover -s tests -p test_trifold_lockbox_state.py
 ```
 
-The first command returns a nonzero exit code on a mismatch. The optional path argument selects an EXCAL source directory. Use the same revision for the examples and the Python modules.
+Both return nonzero on mismatch. Expected results (December 28, 2026):
 
-- The original negative KNOT case used height 51,569 and gave 15/16 results against the public code. The fixture now uses 44,519. The verifier also requires acceptance at 44,520 using the same bytes. It runs the 16 cases under each network setting. This tests the code threshold only. Historical activation requires confirmation against deployed releases and blocks.
-- Of the 13 Trifold entries, 12 are conformance checks. The additional reuse illustration is informational. Signing uses public test seeds and temporary directories. The recovery policy example models a refusal to invoke a signer when external state is missing or inconsistent. The tests also exercise shared-file locking and interrupted signing. These checks do not provide a rollback-resistant allocator.
-- The six [unsigned digest examples](bitcoin-sighash.json) use a single synthetic transaction. OP_16 is a serialization placeholder. The examples do not validate complete Bitcoin spends.
-- Two legacy CADUCEUS fixtures test structure. The [signed example](caduceus-bip322.json) exercises a BIP 322 simple P2WPKH proof for the specified challenge. Outpoint labels are synthetic. The proof checker is limited to this test format. Applications need an independently trusted source script and chain view.
+- Trifold Bitcoin profile: 16/16 vector cases
+  ([bitcoin-trifold-vectors.json](bitcoin-trifold-vectors.json),
+  regenerated from the public test seed by
+  [bitcoin_trifold.py](bitcoin_trifold.py)), plus fail-closed restore,
+  counter persistence, shard exhaustion and MAC-tamper refusal.
+  EXCAL legacy Trifold: 12/12 conformance cases
+  ([trifold-test-vectors.json](trifold-test-vectors.json), labelled
+  legacy; the reuse illustration is informational and excluded).
+- Bitcoin sighash: 3/3 unsigned digest cases, PQH/QHTLC only
+  ([bitcoin-sighash.json](bitcoin-sighash.json); OP_16 is a
+  serialization placeholder, never fund). Spending checks: 13/13
+  (valid/invalid per branch, refund timeout boundary, cut/unknown
+  type rejects).
+- EXCAL legacy locks: 16/16 under each network setting, checking the
+  published-code KNOT threshold 44519/44520 only. The live fork's KNOT
+  activation is reported as 51570; the discrepancy with the published
+  code (44520) is disclosed, not resolved or asserted here.
+- CADUCEUS: 2/2 structural cases plus the BIP 322 P2WPKH proof.
 
-All examples are disposable. Never fund their outputs or use their test keys for assets.
+All examples are disposable. Never fund their outputs or use their
+test keys for assets.
