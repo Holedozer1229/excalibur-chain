@@ -18,6 +18,7 @@ if __name__ == "__main__":
 sys.path[:0] = [str(HERE), str(REPO)]
 
 import bitcoin_examples as examples
+import bitcoin_trifold as btrifold
 import caduceus as cap
 import genesis_fork as network
 import trifold_lockbox as tri
@@ -54,7 +55,7 @@ def restore_example(snapshot, authority, invoke_signer):
     for record in (snapshot, authority.get("checkpoint")):
         if (not isinstance(record, dict) or not isinstance(record.get("root"), str)
                 or not record["root"] or type(record.get("height")) is not int
-                or not 1 <= record["height"] <= 15
+                or not 1 <= record["height"] <= 10
                 or type(record.get("next_index")) is not int
                 or not 0 <= record["next_index"] < 3 ** record["height"]):
             raise RuntimeError("unreconciled restore")
@@ -101,13 +102,17 @@ class DraftChecks(unittest.TestCase):
         self.addCleanup(network.use_network, original)
         for mode in ("mainnet", "testnet", "fork"):
             network.use_network(mode)
+            # Published master code says 44520. The live fork's KNOT
+            # activation is reported as 51570; that discrepancy is
+            # disclosed in the drafts and NOT resolved/asserted here.
+            # This checks the published-code threshold only.
             self.assertEqual(network.knot_activation(), 44520)
             for v in vectors:
                 result, reason = validate_lock(v, v["height"])
                 self.assertEqual(result, v["expected"], (mode, v["name"], reason))
                 self.assertEqual(reason, v["validator_reason"], (mode, v["name"]))
             self.assertEqual(validate_lock(before, 44520), ("accept", "ok"))
-            print(f"{mode}: 16/16 EXCAL results and KNOT boundary 44519/44520", flush=True)
+            print(f"{mode}: 16/16 EXCAL legacy results; published-code KNOT boundary 44519/44520 (live activation reported 51570 - discrepancy disclosed, not asserted)", flush=True)
 
     def test_trifold(self):
         vectors = read("trifold-test-vectors.json")["vectors"]
@@ -152,7 +157,7 @@ class DraftChecks(unittest.TestCase):
             with self.assertRaises(ValueError, msg=label):
                 txpq.decode_witness(wire)
         self.assertFalse(cases)
-        print("Trifold: 12/12 conformance cases. Informational example excluded.", flush=True)
+        print("Trifold EXCAL legacy: 12/12 conformance cases. Informational example excluded.", flush=True)
 
     def test_interrupted_reservation_on_shared_store(self):
         # Two instances with one authoritative state file, not a rollback-proof service.
@@ -188,16 +193,109 @@ class DraftChecks(unittest.TestCase):
                 examples.signing_example(raw, spent, i, desc, 3)
             with self.assertRaises(ValueError):
                 examples.signing_example(raw, spent, i, b"\x06" + bytes(40), path)
-        self.assertEqual(covered, {(0, 0), (2, 0), (3, 1), (3, 2), (4, 1), (4, 2)})
-        self.assertEqual(len(fixture["cases"]), 6)
-        print("Bitcoin draft: 6/6 signing messages (unsigned fixtures)", flush=True)
+            # Cut types: PKH 0x00 and HTLC 0x03 are rejected outright.
+            for cut in (b"\x00" + bytes(20), b"\x03" + bytes(102)):
+                with self.assertRaises(ValueError):
+                    examples.signing_example(raw, spent, i, cut, 0)
+        self.assertEqual(covered, {(2, 0), (4, 1), (4, 2)})
+        self.assertEqual(len(fixture["cases"]), 3)
+        print("Bitcoin draft: 3/3 signing messages PQH/QHTLC-only (unsigned fixtures)", flush=True)
 
     def test_weight(self):
-        payload = txpq.FIXED + 6 * 64
+        payload = btrifold.witness_len(6)  # 16420 + 64*6, Bitcoin profile
         weight = payload + len(examples.ser_varint(payload)) + 1 + 4 * 41
-        self.assertEqual((payload, weight), (24996, 25164))
+        self.assertEqual((payload, weight), (16804, 16972))
         self.assertEqual((1000000 // payload, 4000000 // payload, 4000000 // weight),
-                         (40, 160, 158))
+                         (59, 238, 235))
+
+
+    def test_bitcoin_spending_checks(self):
+        """PQH/QHTLC valid+invalid per branch, CLTV timeout boundary."""
+        import struct as _st
+        def raw_tx(locktime, seq=0xfffffffe):
+            return (_st.pack("<I", 2) + b"\x01" + bytes(32) + _st.pack("<I", 0)
+                    + b"\x00" + _st.pack("<I", seq) + b"\x01"
+                    + _st.pack("<Q", 90000) + b"\x16\x00\x14" + bytes(20)
+                    + _st.pack("<I", locktime))
+        def message(desc, path, locktime, seq=0xfffffffe):
+            spent = [{"sats": 100000,
+                      "script_pubkey": (examples.TEST_PREFIX
+                                        + examples.sha(desc)).hex()}]
+            got = examples.signing_example(raw_tx(locktime, seq), spent, 0,
+                                           desc, path)
+            return bytes.fromhex(got["message"])
+        checks = []
+        with tempfile.TemporaryDirectory() as tmp:
+            pqh_signer = btrifold.TrifoldSigner(
+                examples.sha(b"PQH spend test seed"), 1, f"{tmp}/pqh.json",
+                allow_new=True)
+            claim_signer = btrifold.TrifoldSigner(
+                examples.sha(b"claim spend test seed"), 1, f"{tmp}/c.json",
+                allow_new=True)
+            refund_signer = btrifold.TrifoldSigner(
+                examples.sha(b"refund spend test seed"), 1, f"{tmp}/r.json",
+                allow_new=True)
+            secret = examples.sha(b"spend test secret")
+            timeout = 800000
+            pqh_desc = examples.pqh_descriptor(pqh_signer.root, 1)
+            q_desc = examples.qhtlc_descriptor(
+                examples.sha(secret), claim_signer.root, 1,
+                refund_signer.root, 1, timeout)
+            pqh_prog, q_prog = examples.sha(pqh_desc), examples.sha(q_desc)
+            # PQH valid, then corrupted sibling invalid (same leaf/wire).
+            m = message(pqh_desc, 0, 0)
+            wire = pqh_signer.sign(m)
+            checks.append(examples.validate_spend(pqh_prog, [wire], m, 0,
+                                                  0xffffffff)[0])
+            bad = bytearray(wire); bad[36 + 256 * 32] ^= 1
+            checks.append(not examples.validate_spend(
+                pqh_prog, [bytes(bad)], m, 0, 0xffffffff)[0])
+            # Claim at/after timeout still valid (post-timeout race);
+            # wrong secret invalid.
+            m = message(q_desc, 1, timeout)
+            wire = claim_signer.sign(m)
+            checks.append(examples.validate_spend(
+                q_prog, [q_desc, secret, wire], m, timeout, 0xfffffffe)[0])
+            checks.append(not examples.validate_spend(
+                q_prog, [q_desc, bytes(32), wire], m, timeout,
+                0xfffffffe)[0])
+            # Refund boundary: locktime == timeout valid.
+            m = message(q_desc, 2, timeout)
+            wire = refund_signer.sign(m)
+            checks.append(examples.validate_spend(
+                q_prog, [q_desc, wire], m, timeout, 0xfffffffe)[0])
+            # Refund early: locktime == timeout-1 invalid.
+            m = message(q_desc, 2, timeout - 1)
+            wire = refund_signer.sign(m)
+            checks.append(not examples.validate_spend(
+                q_prog, [q_desc, wire], m, timeout - 1, 0xfffffffe)[0])
+            # Refund with sequence disabling locktime invalid.
+            m = message(q_desc, 2, timeout, seq=0xffffffff)
+            wire = refund_signer.sign(m)
+            checks.append(not examples.validate_spend(
+                q_prog, [q_desc, wire], m, timeout, 0xffffffff)[0])
+            # Descriptor-level rejects: same root, timeout >= 500M,
+            # cut/unknown types, wrong program.
+            for fn in (lambda: examples.qhtlc_descriptor(
+                           examples.sha(secret), claim_signer.root, 1,
+                           claim_signer.root, 1, timeout),
+                       lambda: examples.qhtlc_descriptor(
+                           examples.sha(secret), claim_signer.root, 1,
+                           refund_signer.root, 1, 500_000_000),
+                       lambda: examples.parse_descriptor(b"\x00" + bytes(20)),
+                       lambda: examples.parse_descriptor(b"\x03" + bytes(102)),
+                       lambda: examples.parse_descriptor(b"\x06" + bytes(40))):
+                try:
+                    fn(); checks.append(False)
+                except ValueError:
+                    checks.append(True)
+            m = message(pqh_desc, 0, 0)
+            checks.append(not examples.validate_spend(
+                bytes(32), [wire], m, 0, 0xffffffff)[0])
+        self.assertTrue(all(checks), checks)
+        print(f"Bitcoin spending checks: {sum(checks)}/{len(checks)} "
+              "(PQH, claim, refund boundary/early/sequence, rejects)",
+              flush=True)
 
     def test_capsules(self):
         cases = read("test-vectors.json")["caduceus_vectors"]

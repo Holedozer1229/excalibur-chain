@@ -1,6 +1,7 @@
 {
-  "scheme": "Trifold",
+  "scheme": "Trifold (EXCAL legacy encoding)",
   "version": "draft-2026-12-19",
+  "profile": "LEGACY ONLY: PATTERN constant, full 512-element ots_pub in witness (24612+64h bytes), heights to 15 in codec. NOT the Bitcoin profile; see bitcoin-trifold-vectors.json. Kept separate for EXCAL reproducibility.",
   "seed_note": "seed = SHA256('TRIFOLD BIP TEST VECTOR SEED - NOT A REAL KEY'); test only, never fund",
   "vectors": [
     {
