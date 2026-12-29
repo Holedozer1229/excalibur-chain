@@ -196,6 +196,76 @@ commits to the transaction, descriptor program and branch. Other
 carriers must define an m with equivalent commitment; signing an
 attacker-chosen or uncommitted m is catastrophic (see Security).
 
+===Formal authorization relation (Trifold Q)===
+
+This section states the verification relation of the profile above
+exactly, as a relation TrifoldQ(R, m, w) over a committed public
+root R, a carrier-defined message m, and a witness w. It establishes
+the authorization relation and the exact encoding size. It is not a
+security proof, and it does not change existing EXCAL wallets, which
+use the legacy encoding below.
+
+'''Definition 1 (Parameters).''' Let H be SHA-256 and
+T_t(x) = H(H(t) || H(t) || x) for domain tag t (raw ASCII). Let
+h in {1, ..., 10}, N = 3^h, and 0 <= i < N. The exact domain tags
+are "Trifold/Message", "Trifold/Leaf" and "Trifold/Node", written
+T_Message, T_Leaf and T_Node below.
+
+'''Definition 2 (Message binding).''' Given committed public root R
+(32 bytes) and carrier-defined transaction digest m:
+
+  d = T_Message(R || BE32(i) || m)
+
+where BE32(i) is i as a 4-byte big-endian integer. Let d_p denote
+bit p of d for p = 0..255, ordered most significant bit first:
+d_p = (d[p/8] >> (7 - (p mod 8))) & 1. The carrier MUST fix the
+length and domain of m and MUST bind R and m to the actual spending
+conditions; the relation alone binds neither amount, outputs, nor
+chain.
+
+'''Definition 3 (Leaf reconstruction).''' For each p = 0..255, the
+witness supplies a revealed secret s_p (32 bytes) and its
+complementary public hash u_p (32 bytes). Define:
+
+  P_p = H(H(s_p) || u_p)  if d_p = 0
+  P_p = H(u_p || H(s_p))  if d_p = 1
+
+  Q_0 = T_Leaf(byte(h) || BE32(i) || P_0 || ... || P_255)
+
+'''Definition 4 (Ternary recurrence).''' For j = 0..h-1, set
+t_j = floor(i / 3^j) mod 3. Construct the ordered triple
+(c_0, c_1, c_2) by placing Q_j at position t_j and inserting the
+two supplied sibling hashes for level j (32 bytes each) in the
+remaining positions in increasing position order. Then:
+
+  Q_{j+1} = T_Node(byte(j) || c_0 || c_1 || c_2)
+
+'''Definition 5 (Well-formedness and authorization).''' Write R_w
+for the root carried in the witness header, distinct from both the
+committed root R and the recomputed root Q_h. WellFormed(w) holds
+if and only if w decodes strictly as: header R_w (32 bytes) ||
+byte(h) with 1 <= h <= 10 || i as a 3-byte big-endian integer with
+i < 3^h, followed by 256 revealed secrets s_p (32 bytes each, p
+ascending), 256 complementary public hashes u_p (32 bytes each, p
+ascending), and 2h path sibling hashes (32 bytes each, bottom
+level first, increasing remaining positions per Definition 4), for
+a total length of exactly W(h) = 16,420 + 64h bytes with no
+trailing or truncated bytes. Then:
+
+  TrifoldQ(R, m, w) = 1  iff  WellFormed(w) and R_w = R and Q_h = R
+
+Matching the witness-carried root R_w alone authorizes nothing; the
+carrier must independently check R against its own commitment and
+bind R and m to the actual spending conditions. A signer must
+durably consume each leaf before releasing its signature and must
+never reuse it (see State management).
+
+'''Proposition (Scaling).''' N(h) = 3^h and witness bytes
+W(h) = 16,420 + 64h, so W(N) = 16,420 + 64 log_3(N) for N = 3^h
+(W(6) = 16,804). Each additional level triples signing capacity
+while adding only 64 witness bytes. Key generation, however, grows
+linearly with N.
+
 ==State management==
 
 These rules are part of the specification, not wallet advice.
