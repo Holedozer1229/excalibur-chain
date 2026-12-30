@@ -1,0 +1,362 @@
+<pre>
+  BIP: ?
+  Layer: Consensus (soft fork)
+  Title: Ultimate Proposal: Unified Hash-Based Authorization, Hash Locks, and Strict AuxPoW (Discussion Draft)
+  Authors: Travis Dale Jones <sphinxqasi@gmail.com>
+  Status: Draft
+  Type: Specification
+  Assigned: ?
+  License: BSD-2-Clause
+  Discussion: 2026-12-20: https://delvingbitcoin.org/t/bip-drafts-opcode-free-hash-locks-trifold-hash-based-signatures-running-on-a-live-fork/3863
+</pre>
+
+==Abstract==
+
+This is an unnumbered, editor-discussion-first discussion draft. It
+unifies, in one document, the components previously published as
+separate drafts in this repository -- Trifold stateful hash-based
+signatures, the KNOT hash lock, the QHTLC/PQH fixed authorization
+formats, the Q-Omega large-witness construction, and a strict AuxPoW
+commitment gate -- together with Valknut, which is included only as
+explicitly unverified research mathematics and is excluded from any
+consensus rule proposed here.
+
+No BIP number is claimed or requested by this document. On
+2026-12-28, bitcoin/bips pull requests #2441 and #2442, which carried
+earlier revisions of the hash-lock and Trifold drafts, were closed by
+the editor (Jon Atack) as premature: discussion first, iterate to
+near-final, and only then a pull request. This document follows that
+direction. It is a discussion artifact for reviewers -- in the first
+instance the Delving Bitcoin thread 3863 -- not a submission, and it
+must not be read as claiming an assigned number, a witness version,
+activation parameters, a security proof, an independent audit, or
+Bitcoin deployment. None of those exists. There is a single
+implementation, by the author, with no independent audit.
+
+The honest summary up front: several flaws found in earlier revisions
+have been fixed and are listed as fixed below; several limitations
+are inherent to the constructions and cannot be fixed without
+abandoning them, and are listed as inherent; and several questions
+are open, including at least one (KNOT bearer front-running) that, as
+far as the author can tell, has no Bitcoin path in its current form.
+If reviewers conclude the remaining niche does not justify a new
+output type over composing a verifier inside BIP 360 P2MR, the author
+accepts that outcome; the comparison section states that condition
+explicitly.
+
+==Motivation==
+
+Bitcoin authorization today rests on elliptic-curve signatures
+(ECDSA and Schnorr). A sufficiently capable quantum computer running
+Shor's algorithm would break those keys. Hash-based signatures are
+the most conservative post-quantum alternative: their security rests
+only on hash-function assumptions. The question this draft puts to
+reviewers is narrow: is there a fixed-format, opcode-free,
+hash-only authorization path -- no Script, no curve arithmetic in
+verification -- whose verifier simplicity justifies its costs, when
+the alternative of composing a future signature verifier inside
+P2MR (BIP 360) script leaves is available and is compared honestly
+below?
+
+Secondary motivations, each subordinate to that question:
+
+* Hash locks (KNOT, QHTLC) that commit to a secret preimage without
+  Script, for atomic-swap-style and escrow-style constructions.
+* A strict AuxPoW commitment gate, so merged-mined blocks cannot
+  silently omit or ambiguously encode the commitment that binds them
+  to their parent chain.
+* A single document in which every known flaw is classified
+  fixed / inherent / open in one table, so reviewers do not have to
+  reconstruct the state of the design from five separate drafts and
+  their revision histories.
+
+EXCAL, the author's separate experimental fork, is where several of
+these mechanisms run live. It is not evidence of Bitcoin readiness,
+and nothing about its operation is offered as such; where live-chain
+facts are cited below they are cited as implementation history, with
+their verification status stated.
+
+==Components==
+
+===Trifold (stateful hash-based signatures)===
+
+Trifold is a stateful hash-based signature scheme: a ternary Merkle
+tree whose leaves are Lamport one-time signature keys over SHA-256.
+The public key is a single full-width 32-byte tree root. A signature
+reveals one leaf's Lamport secrets, the sibling public element for
+each bit position, and a ternary authentication path to the root.
+Verification uses SHA-256 only and no elliptic-curve arithmetic.
+
+The Bitcoin profile freezes: pair-hash leaf compression, tagged
+hashes, height-bound leaf seeds, tree height h in 1..10, and a
+witness size of W = 16420 + 64h bytes; at the reference height
+h = 6 the witness is 16,804 bytes. Leaf reuse is bounded, not
+forgiven: after k reuses of one leaf, forgery work falls to roughly
+2^32 at k = 4, which is why reuse is treated as catastrophic rather
+than degraded.
+
+Signing is stateful, single-device, and one-time per leaf. A signer
+must durably reserve a leaf before releasing any signature material,
+must never reuse a leaf across devices, carriers, or restores, and
+must refuse to sign from a restored seed whose counter state cannot
+be reconciled. There is no static-seed restore and no stateless
+fallback; the fail-closed restore behaviour is implemented and
+merged (excalibur-chain PR #30). The formal specification of the
+Trifold Q variant is merged as excalibur-chain PR #34; that is a
+specification artifact, not a security proof, and none is claimed.
+
+Full definition: [[bip-trifold-signatures.mediawiki|Trifold draft]]
+in this directory, with test vectors
+(bitcoin-trifold-vectors.json) and a standalone verifier
+(verify_trifold_vectors.py).
+
+===PQH and QHTLC (fixed authorization formats)===
+
+Under a future witness version (which version is an open question,
+below), exactly two fixed authorization formats and no Script:
+
+* PQH: a single Trifold signature against a full-width 32-byte root.
+* QHTLC: a hash-time-locked contract whose claim branch and refund
+  branch are each authorized by a Trifold signature; the refund
+  branch carries CLTV refund semantics.
+
+Earlier revisions also defined Schnorr PKH and HTLC types. Those are
+cut: they are redundant with P2WPKH, P2TR, and Script HTLCs, and they
+retained curve keys in a proposal whose point is to avoid them. Only
+PQH and QHTLC remain. Validation follows an explicit dispatch table
+with cheap checks first, and the sighash uses the tag
+<code>HashLock/Sighash</code>. Only SIGHASH_ALL semantics are
+defined; there are no other sighash modes (see inherent limitations).
+
+Full definition: [[bip-opcode-free-hash-locks.mediawiki|Opcode-free
+hash locks draft]] in this directory.
+
+===KNOT (hash lock)===
+
+KNOT is an opcode-free hash lock: an output is spendable by revealing
+a secret preimage whose hash matches the committed lock. It runs
+live on EXCAL (funded and spent on-chain there). Its defining
+weakness is inherent and is stated plainly in the flaw table:
+spending is bearer-style -- whoever reveals the secret first in a
+visible transaction can be front-run by any observer who copies the
+reveal. As far as the author can tell, KNOT in this form has no
+Bitcoin path; it is included here because it is part of the unified
+design history and because reviewers should see the flaw classified,
+not omitted. A Bitcoin-viable variant would need a binding between
+the reveal and the spender that this construction does not have.
+
+There is also an unresolved discrepancy in the live-chain record:
+the published EXCAL code states KNOT_ACTIVATION=44520, while the
+reported live activation height is 51570. That discrepancy is open
+(see flaw table); it is disclosed, not asserted away.
+
+===Q-Omega (large-witness construction)===
+
+Q-Omega is a large-witness authorization construction with a witness
+of 68,838 bytes authorizing 16 of 64 positions. Its size is inherent
+to the construction as specified. Its carrier -- what output type or
+witness version would carry it on Bitcoin -- is unspecified and open.
+It is included for completeness of the unified picture; no deployment
+path is claimed for it.
+
+===AuxPoW strict gate===
+
+The strict AuxPoW gate requires merged-mined blocks to carry an
+unambiguous parent-chain commitment, produced by the block producer
+as an OP_RETURN commitment, with the grind/flip behaviour specified
+so the commitment cannot be omitted or equivocated. The gate, the
+producer OP_RETURN, and the grind flip are implemented and merged
+(excalibur-chain PRs #35-#37) and deployed live on EXCAL with
+activation height 71261. At the time of writing, the first strict
+block at or after activation is pending verification; this document
+does not claim it has been observed. That status must be updated
+from the live chain record before anyone cites it as observed.
+
+===Valknut (unverified research mathematics -- excluded from consensus)===
+
+Valknut is UNVERIFIED. It concerns a Hermitian-truncation /
+Riemann-coupling line of research mathematics. The only exact result
+the author can state from the sources is the identity
+d1^2 = 1 - 6/pi^2. There is no definition and no proof of Valknut in
+the sources available to this draft, it is not a proof of the
+Riemann Hypothesis, and nothing in it is proposed as, or may be used
+as, a consensus rule, a parameter derivation, or a security
+argument. It appears in this unified document solely so that its
+status -- research mathematics only, excluded from consensus -- is
+on the record in the same place as the rest of the design, and so
+that no reader mistakes its absence for a hidden dependency or its
+presence for a claim.
+
+==Flaw table==
+
+===Fixed===
+
+{| class="wikitable"
+! Flaw (earlier revisions) !! Fix
+|-
+| Schnorr PKH / HTLC types retained curve keys and duplicated existing output types || Cut. PQH + QHTLC only.
+|-
+| Truncated / partial-width roots || Full-width 32-byte root everywhere.
+|-
+| QHTLC refund branch semantics underspecified || CLTV refund semantics specified.
+|-
+| Ad-hoc validation order || Explicit dispatch table, cheap checks first.
+|-
+| Trifold witness size / leaf encoding unfrozen || Pair-hash leaf compression frozen; witness W = 16420 + 64h bytes, 16,804 bytes at h = 6.
+|-
+| Leaf-reuse consequences unquantified || Reuse bound stated: k = 4 reuses brings forgery work to roughly 2^32; reuse treated as catastrophic.
+|-
+| Restored-seed signing could silently reuse leaves || Fail-closed restore: refuse to sign without reconcilable counter state (merged, excalibur-chain PR #30).
+|-
+| Trifold Q variant unspecified formally || Formal specification merged (excalibur-chain PR #34). Specification only; not a security proof.
+|-
+| AuxPoW commitment could be omitted / ambiguous || Strict gate + producer OP_RETURN commitment + grind flip merged (PRs #35-#37), deployed live, activation 71261. First strict block pending verification at writing.
+|}
+
+===Inherent===
+
+{| class="wikitable"
+! Limitation !! Consequence
+|-
+| KNOT bearer front-running: the secret reveal is copyable by any observer || No Bitcoin path for KNOT as-is. A spender-binding mechanism would be a different construction.
+|-
+| Trifold witness size (16,804 bytes at h = 6) || Dominated on size by XMSS (~2,500 bytes), SLH-DSA (~7,856 bytes), and SHRINCS-class schemes. The only niche claimed is verifier simplicity.
+|-
+| Stateful, single-device signing; no static-seed restore, no stateless fallback || Wallets that cannot guarantee durable leaf reservation and counter reconciliation must not use Trifold. Loss of counter state is loss of safe signing ability.
+|-
+| P2MR composition keeps almost everything: composing a verifier in BIP 360 P2MR leaves costs only about 1% more bytes || The fixed format's remaining advantage is verifier simplicity only. If reviewers judge that insufficient, this proposal's ask dies; the author accepts that condition.
+|-
+| SIGHASH_ALL only || No partial-signing, anyone-can-pay, or single-output modes. Use cases needing them are out of scope.
+|-
+| Q-Omega witness 68,838 bytes, 16/64 authorization || Size is inherent as specified; no compact variant is claimed.
+|-
+| Single implementation, no independent audit || Nothing here has been independently reviewed or audited. All testing is local to the author's implementation.
+|}
+
+===Open===
+
+{| class="wikitable"
+! Open question !! Status
+|-
+| KNOT activation height: code states 44520, reported live activation 51570 || Unresolved discrepancy in the live-chain record; disclosed, not asserted away.
+|-
+| P2MR question: does verifier simplicity justify a fixed format over BIP 360 composition at ~1% byte cost? || Put to reviewers; a negative answer ends the ask (see Comparison).
+|-
+| Witness version for PQH/QHTLC || Unassigned and unrequested; editor/community decision if the design ever advances.
+|-
+| Valknut || UNVERIFIED research mathematics only (Hermitian truncation / Riemann coupling; only exact result d1^2 = 1 - 6/pi^2; no definition or proof in sources; not an RH proof). Excluded from consensus.
+|-
+| Q-Omega carrier || Unspecified. No output type or witness version proposed for it.
+|-
+| Mobile wallet defect (key-unpack defect at lines 139, 146, 246 of the audited mobile wallet code) || Verified defect, unfixed at writing; audit-only so far, no implementation change made.
+|}
+
+==Comparison with P2MR (BIP 360)==
+
+The serious alternative is not another fixed format; it is composing
+a future hash-based signature verifier inside BIP 360 P2MR script
+leaves, reusing the existing Taproot-style commitment structure. On
+the author's numbers that composition costs only about 1% more bytes
+than the fixed PQH format, while keeping script composability,
+existing wallet infrastructure patterns, and the ability to swap the
+verifier as standards settle. Against that, the fixed format offers
+exactly one thing: verifier simplicity -- a dispatch table over two
+fixed formats, no Script interpreter in the authorization path, and
+cheap checks first.
+
+This draft does not claim to dominate P2MR composition, and it does
+not claim the ~1% saving matters. The question for reviewers is
+whether verifier simplicity, as a consensus-surface reduction, is
+worth a dedicated output type. If the answer is no, the correct
+outcome is that Trifold (or a standardized successor) is carried as
+a P2MR leaf verifier instead, KNOT remains without a Bitcoin path,
+and this unified ask is withdrawn in favour of that composition.
+The author states that condition here so the discussion can actually
+decide it.
+
+Size context, stated without varnish: Trifold's 16,804-byte witness
+at h = 6 is larger than XMSS (~2,500 bytes), SLH-DSA (~7,856 bytes),
+and SHRINCS-class signatures. Any reviewer whose primary criterion
+is witness size should prefer those schemes; this draft's only
+counter-consideration is the simplicity and hash-only nature of the
+verifier.
+
+==Activation==
+
+No activation is proposed for Bitcoin. No witness version, deployment
+mechanism, signalling period, or activation height is specified or
+requested, and none should be inferred from EXCAL's parameters.
+EXCAL activation heights cited above (KNOT's disputed 44520 vs
+51570; AuxPoW strict at 71261, first strict block pending
+verification at writing) are implementation history on a separate
+experimental fork, included for provenance only.
+
+If, after discussion, reviewers and editors ever judged a component
+of this design near-final, activation would be specified then, in
+the usual BIP process, with a number assigned by the editors at
+that time. This document is deliberately upstream of all of that:
+discussion first, per the editor direction of 2026-12-28 closing
+bitcoin/bips PRs #2441/#2442 as premature.
+
+==Open questions for reviewers==
+
+For the Delving Bitcoin thread 3863 discussion in the first instance:
+
+# Does verifier simplicity justify a fixed PQH/QHTLC format over
+  BIP 360 P2MR composition at roughly 1% byte cost -- or does the
+  ask die there, as the author has pre-committed to accept?
+# Is a stateful, single-device, fail-closed-restore signature scheme
+  acceptable in a Bitcoin output type at all, given wallet
+  backup/restore expectations? What counter-state backup standard
+  would reviewers require?
+# Is SIGHASH_ALL-only acceptable, or are additional sighash modes a
+  precondition?
+# KNOT: is there any spender-binding mechanism that rescues a
+  bearer hash lock for Bitcoin, or is the construction correctly
+  classified as having no Bitcoin path as-is?
+# Q-Omega: is a 68,838-byte, 16/64 witness construction of any
+  interest without a specified carrier, and if so, what carrier
+  would reviewers consider?
+# AuxPoW strict gate: does the producer OP_RETURN commitment plus
+  grind flip fully close omission/equivocation, and is the gate's
+  strictness compatible with existing merged-mining practice?
+# Which witness version, if any, should a design like this target,
+  and what would editors need to see before a number could even be
+  discussed?
+# Valknut is excluded from consensus and unverified; reviewers are
+  asked only to confirm that exclusion is correctly and completely
+  stated, not to evaluate the mathematics as a proposal component.
+
+==Reference implementation and existing drafts==
+
+Single implementation, by the author, no independent audit. Existing
+drafts in this directory (bip-drafts/), which this document unifies
+but does not replace:
+
+* bip-opcode-free-hash-locks.mediawiki -- PQH + QHTLC fixed formats,
+  dispatch table, CLTV refund, P2MR comparison.
+* bip-trifold-signatures.mediawiki -- Trifold Bitcoin profile,
+  pair-hash compression, W = 16420 + 64h, reuse bound, fail-closed
+  restore obligations.
+* bip-caduceus-capsules.mediawiki -- CADUCEUS application-layer
+  capsules (companion draft; no consensus change proposed).
+* README.md -- revision history, including the 2026-12-28
+  editor-direction correction and the KNOT activation discrepancy
+  disclosure.
+* Test vectors and verifiers: bitcoin-trifold-vectors.json,
+  test-vectors.json, trifold-test-vectors.json,
+  verify_trifold_vectors.py, verify_vectors.py,
+  bitcoin_trifold.py, bitcoin_examples.py.
+
+Merged implementation history cited above, in the excalibur-chain
+repository: PR #30 (fail-closed restore), PR #34 (Trifold Q formal
+specification), PRs #35-#37 (AuxPoW strict gate, producer OP_RETURN,
+grind flip; deployed live, activation 71261, first strict block
+pending verification at writing).
+
+Discussion: Delving Bitcoin thread 3863,
+https://delvingbitcoin.org/t/bip-drafts-opcode-free-hash-locks-trifold-hash-based-signatures-running-on-a-live-fork/3863
+
+==Copyright==
+
+This document is licensed under the BSD 2-Clause license.
