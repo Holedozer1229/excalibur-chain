@@ -1,0 +1,223 @@
+<pre>
+  BIP: ?
+  Layer: Applications
+  Title: The 13-Word Prophecy Axiom — Public Axiom, Private Entropy
+  Authors: Travis Dale Jones <sphinxqasi@gmail.com>
+  Status: Draft
+  Type: Specification
+  Assigned: ?
+  License: BSD-2-Clause
+  Discussion: 2026-12-20: https://delvingbitcoin.org/t/bip-drafts-opcode-free-hash-locks-trifold-hash-based-signatures-running-on-a-live-fork/3863
+</pre>
+
+==Abstract==
+
+This document specifies the 13-Word Prophecy Axiom: a public,
+memorable axiom phrase used as a domain separator and provenance
+anchor, combined with a private 256-bit entropy root encoded in 13
+composite tokens, from which hash-only authorization material
+(Trifold, PQH, KNOT, QHTLC) is derived by HKDF domain separation.
+
+The public axiom is:
+
+: ''"Whosoever pulls this sword from this stone and anvil shall be
+: rightwise king born of all England."'' — The Excalibur Axiom
+
+: '''sword legend pull magic kingdom artist stone destroy forget
+: fire steel honey question'''
+
+Every forge begins with these words. They bind the protocol's
+identity and provenance. They do '''not''' provide secret entropy:
+the axiom is public, published, and identical for every user, so its
+secret entropy is exactly zero bits. Security comes solely from a
+private 256-bit entropy root that is generated offline, never
+published, and never derived from the public words. Any lock, key,
+or secret derived from the public axiom alone is computable by
+anyone and '''must never be funded'''.
+
+No BIP number, security proof, independent audit, or deployment is
+claimed. This is a discussion draft, published for conceptual review
+before any proposal to the bitcoin/bips repository, per editor
+guidance that discussion precedes a pull request.
+
+==Motivation==
+
+Hash-only, post-quantum authorization schemes (Trifold signatures,
+PQH/QHTLC hash locks, KNOT locks) all reduce to one root secret from
+which many domain secrets are derived. Two failure modes recur:
+
+# '''Provenance failure:''' a scheme with no public identity,
+  timestamp, or commitment history cannot prove priority or bind its
+  parameters against later substitution.
+# '''Entropy failure:''' a memorable public phrase mistaken for a
+  secret produces anyone-can-spend locks. Pattern-derived addresses
+  are a standing example of funds lost to this confusion.
+
+The Prophecy Axiom separates the two concerns cleanly. The public
+13 words provide identity, memorability, and a hash anchor for
+provenance. A private 256-bit root provides security. HKDF binds
+them: every derived secret is salted by the axiom, so the prophecy
+is cryptographically present in every forge, while remaining
+worthless to an attacker who knows only the words.
+
+==Specification==
+
+===The public axiom===
+
+The axiom consists of the quote and the 13 words above, in order,
+lowercase, single-space separated. Its canonical encoding is the
+UTF-8 string:
+
+<pre>
+sword legend pull magic kingdom artist stone destroy forget fire steel honey question
+</pre>
+
+The axiom hash is SHA-256 of that encoding. The axiom hash, the
+wordlist hash (below), and per-domain public commitments SHOULD be
+anchored in a public, replayable record (for EXCAL, the Provenance
+Anchor record in headline blocks) so that priority and parameter
+identity are provable by replay rather than by assertion.
+
+The axiom MUST be treated as public data in all security analysis.
+Implementations MUST NOT derive spendable secrets from the axiom
+alone, MUST NOT fund addresses so derived, and MUST warn users who
+attempt to restore a wallet from the public words alone.
+
+===Private entropy: 13 composite tokens, 256 bits===
+
+256 bits across 13 tokens is 19.6923 bits per token. Thirteen
+ordinary words from a 2,048-word list (BIP39) carry 143 bits total;
+they do not equal 256 bits, and key stretching adds work factor,
+never entropy. This specification therefore defines composite
+tokens:
+
+* Each token = prophecy word (11 bits, from a published 2,048-word
+  list) + modifier (9 bits, from a published set of 512 variants:
+  epithet, number, or sigil) = '''20 bits per token'''.
+* 13 tokens × 20 bits = '''260 bits = 256 bits of entropy + 4-bit
+  checksum''', the checksum being the first 4 bits of
+  SHA-256(entropy), appended before tokenization and verified
+  offline on restore. (252 entropy + 8-bit checksum is an allowed
+  variant where stronger error detection is preferred, and MUST be
+  labelled as such.)
+
+Entropy MUST be generated offline with a uniform source (hardware
+RNG, dice with an offline device) and MUST never touch a networked
+machine, chat, photograph, screenshot, or cloud store. The wordlist
+and modifier set are public branding; their SHA-256 hashes are
+anchored for provenance. Entropy is the selection, not the list.
+
+Alternatives, honestly labelled: a 1,048,576-word mega-list gives
+the same 260-bit split with curation and confusion risk; 13 BIP39
+words give the ~128-bit security class with zero new tooling and
+MUST NOT be claimed as 256-bit.
+
+===Derivation: axiom-salted HKDF domain separation===
+
+Let E be the private 256-bit entropy root and A the axiom hash.
+Domain secrets are derived as:
+
+<pre>
+secret(domain) = HKDF-SHA256(ikm = E, salt = A,
+                             info = "excalibur/" || domain || "/v1",
+                             length = 32)
+</pre>
+
+Defined domains include:
+
+{| class="wikitable"
+! Domain !! Derives !! Public commitment anchored
+|-
+| trifold || Trifold seed, roots per height || Root R per wallet
+|-
+| pqh || PQH lock secrets || Lock hash
+|-
+| knot-master || KNOT sweep master secret || Lock-set hash
+|-
+| qhtlc-lots || Swap-lot claim/refund secrets per lot index || QHTLC roots
+|-
+| anchor-id || Provenance Anchor signing identity || Public key / fingerprint
+|-
+| canary || Quantum Canary race secrets || Canary lock
+|-
+| headline || Deterministic headline-block naming seed || Name commitment pre-seal
+|-
+| btc-claim || Bitcoin claim key, if designated || Pubkey only, when designated
+|}
+
+Compromise of one domain secret reveals nothing about other domains
+or about E, under HKDF assumptions. Compromise of E compromises
+every domain; domain separation limits hot-key leaks, not root
+leaks. The root never leaves the offline device; domain secrets are
+exported one at a time, only to the device that needs them.
+
+===Recovery ceremony===
+
+# Generate E offline; encode 13 composite tokens; verify the
+  checksum by re-deriving on a second offline device.
+# Back up all-or-nothing (metal, two locations) or by proper Shamir
+  sharing over the entropy bytes. '''Never''' split by sharing some
+  tokens: 12 of 13 tokens leaves ~20 bits unknown, trivially
+  brute-forced.
+# Drill restore with throwaway test entropy first. Restore real E
+  only on an offline device.
+# Anything photographed, typed, or transmitted before is burned
+  forever; do not "reuse with extra words."
+
+==Security analysis==
+
+* '''Public words, zero secret entropy.''' Entropy is uncertainty
+  to the observer. A published phrase — however special, however
+  quantum its origin — has zero conditional entropy for anyone who
+  has read it. Locks derived from it alone are anyone-can-spend.
+  This is the central, non-negotiable claim of this draft, and it
+  is a warning, not a feature.
+* '''Private root, 256 bits.''' With uniform offline generation and
+  the composite encoding, brute force against E is a 2^256 search;
+  Grover-style quantum search reduces this to ~2^128 work, the
+  standard post-quantum margin for a 256-bit root. Hash-only locks
+  derived from E inherit this margin; no elliptic-curve secret is
+  involved in the Trifold/PQH/KNOT/QHTLC claim paths.
+* '''Axiom as salt.''' Salting HKDF with the axiom hash binds every
+  derivation to this protocol's identity and prevents cross-protocol
+  reuse of the same root, without contributing secrecy. Ambiguity
+  of interpretation — what the prophecy ''means'' — is a social and
+  provenance property; cryptographic certainty comes from the
+  private entropy and the hash functions, not from ambiguity.
+* '''Practical failure modes''' are wordlist confusion (caught by
+  checksum for transcription, not for a photographed backup), root
+  observation (total compromise), and state loss in stateful
+  schemes such as Trifold, whose counter obligations are specified
+  in the companion Trifold draft and are not relaxed by this
+  derivation scheme.
+* '''No proof claimed.''' HKDF, SHA-256, and the companion schemes
+  carry their own assumptions and known limits (Trifold witness
+  size and statefulness, KNOT bearer-reveal front-running, single
+  implementation, no independent audit). This draft composes them;
+  it does not prove them.
+
+==Honest limits==
+
+* The axiom provides provenance, identity, and memorability. It
+  provides no secrecy, no funds, and no authority by itself.
+* The composite-token encoding is new tooling; no existing wallet
+  restores it. The 2,048-word prophecy list and 512 modifiers must
+  be published, hashed, and anchored before any use, and similar-
+  word confusion must be reviewed.
+* A 4-bit checksum catches most single-token transcription errors,
+  not all; the 8-bit variant trades 4 entropy bits for detection.
+* Nothing here recovers previously exposed seeds, pattern-derived
+  addresses, or public-axiom-derived locks. Those remain
+  never-fund.
+* Discussion first: this draft seeks conceptual review (Delving
+  Bitcoin thread 3863 and the bitcoin-dev list) before any
+  bitcoin/bips pull request. No BIP number is claimed or implied;
+  numbers are editor-assigned after discussion.
+
+==References==
+
+* Companion drafts: bip-trifold-signatures, bip-opcode-free-hash-locks
+  (PQH/QHTLC), ultimate-proposal, in this repository's bip-drafts/.
+* BIP39 (mnemonic encoding; 11 bits/word comparison), BIP32/HKDF
+  (RFC 5869) domain separation, SLIP-0039 (Shamir backup).
+* Delving Bitcoin: https://delvingbitcoin.org/t/bip-drafts-opcode-free-hash-locks-trifold-hash-based-signatures-running-on-a-live-fork/3863
