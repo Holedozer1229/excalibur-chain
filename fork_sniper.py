@@ -48,6 +48,19 @@ PORT = 9432
 # btc_core6f.exe on Windows (MinGW build, see WINDOWS_MINER.md),
 # btc_core6f on POSIX. Absent -> the pure-Python grind below runs.
 CORE6 = os.path.join(HERE, "btc_core6f.exe" if os.name == "nt" else "btc_core6f")
+# Strict AuxPoW (height >= auxpow_strict_activation) reads parent hash
+# little-endian = stock Bitcoin convention = unflipped btc_core6.
+# Legacy heights keep flipped btc_core6f. If the needed binary is
+# absent, pure-Python grind runs with the same byte order.
+CORE6_STOCK = os.path.join(HERE, "btc_core6.exe" if os.name == "nt" else "btc_core6")
+
+
+def core6_for_height(height):
+    """(binary_path, byteorder) for child height's AuxPoW grind."""
+    order = gf.auxpow_byteorder(height)
+    return (CORE6_STOCK if order == "little" else CORE6), order
+
+
 FORK_CHILD = os.path.join(HERE, "fork_child.py")
 WORKDIR = os.path.join(HERE, "sniper")
 PAYOUT_SCRIPT = bytes.fromhex(
@@ -226,13 +239,13 @@ def save_and_submit_btc_block(phdr, cb, btc_height, rnd):
             f"preserved at {path}")
 
 
-def _py_grind_range(prefix76, target, n_start, n_end, result_q, stop_ev):
+def _py_grind_range(prefix76, target, n_start, n_end, result_q, stop_ev, byteorder="big"):
     """Worker process: pure-Python grind of nonces in [n_start, n_end).
 
     Same header/nonce logic as excalibur._grind_range, but the job is a
-    pre-built 76-byte parent header prefix + the fork target (fork PoW
-    convention: int.from_bytes(digest, "big") <= target). Top-level
-    with picklable args, so it runs under fork AND spawn (Windows).
+    pre-built 76-byte parent header prefix + the fork target (AuxPoW
+    convention for the child height: legacy "big", strict "little").
+    Top-level with picklable args, so it runs under fork AND spawn (Windows).
     """
     import hashlib
     nonce = n_start
@@ -241,7 +254,7 @@ def _py_grind_range(prefix76, target, n_start, n_end, result_q, stop_ev):
         dh = hashlib.sha256(hashlib.sha256(
             prefix76 + struct.pack("<I", nonce)).digest()).digest()
         hashes += 1
-        if int.from_bytes(dh, "big") <= target:
+        if int.from_bytes(dh, byteorder) <= target:
             result_q.put((nonce, hashes))
             return
         nonce += 1
@@ -250,7 +263,7 @@ def _py_grind_range(prefix76, target, n_start, n_end, result_q, stop_ev):
     result_q.put(None)  # range exhausted (practically never)
 
 
-def _py_grind(prefix76, target, rnd, best, workers=2):
+def _py_grind(prefix76, target, rnd, best, workers=2, byteorder="big"):
     """Pure-Python fallback grind when the btc_core6f binary is absent
     (Windows before the MinGW build, or a fresh checkout). Same return
     contract as the core6 path: (nonce, outcome, dt). Polls the fork
@@ -270,7 +283,7 @@ def _py_grind(prefix76, target, rnd, best, workers=2):
         n_end = (i + 1) * span if i + 1 < workers else 0x100000000
         p = ctx.Process(target=_py_grind_range,
                         args=(prefix76, target, n_start, n_end,
-                              result_q, stop_ev))
+                              result_q, stop_ev, byteorder))
         p.start()
         procs.append(p)
     nonce = None
@@ -328,11 +341,12 @@ def one_round(rnd):
     log(f"round {rnd}: child {height} {chash.hex()[:16]}.. "
         f"bits {blk['bits']:08x} (expect ~2^{256 - target.bit_length()} "
         f"hashes) on BTC tip {bheight} {btip[:16]}..; grinding 2 threads")
-    if os.path.exists(CORE6):
+    core6_bin, byteorder = core6_for_height(height)
+    if os.path.exists(core6_bin):
         outp = os.path.join(WORKDIR, f"round_{rnd}.out")
         logp = os.path.join(WORKDIR, f"round_{rnd}.log")
         ckpt = os.path.join(WORKDIR, f"ckpt_{rnd}.txt")
-        cmd = [CORE6, bytes.fromhex(btip)[::-1].hex(), merkle_internal.hex(),
+        cmd = [core6_bin, bytes.fromhex(btip)[::-1].hex(), merkle_internal.hex(),
                str(t0), "%08x" % bbits, "%064x" % target, "1", "2",
                "--rot", "2731", "--checkpoint", ckpt]
         out = open(outp, "w")
@@ -383,14 +397,14 @@ def one_round(rnd):
     else:
         # No compiled grind core (Windows before the MinGW build):
         # pure-Python fallback, same (nonce, outcome, dt) contract.
-        log(f"round {rnd}: btc_core6f binary absent; pure-Python grind")
-        nonce, outcome, dt = _py_grind(pfx, target, rnd, best)
+        log(f"round {rnd}: {os.path.basename(core6_bin)} binary absent; pure-Python grind ({byteorder})")
+        nonce, outcome, dt = _py_grind(pfx, target, rnd, best, byteorder=byteorder)
     if outcome != "hit":
         log(f"round {rnd}: {outcome} after {dt:.0f}s; no submission")
         return
     phdr = parent_header(pfx, nonce)
     phash = gf.sha256d(phdr)
-    if int.from_bytes(phash, "big") > target:
+    if int.from_bytes(phash, byteorder) > target:
         log(f"round {rnd}: core6 nonce {nonce} fails local target "
             f"re-check; NOT submitting")
         return

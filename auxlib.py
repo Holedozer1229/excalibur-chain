@@ -110,12 +110,12 @@ def build_parent(child_hash, btc_tip_hash, btc_height, btc_bits, t):
     return cb, prefix
 
 
-def _scan(prefix76, target, lo, hi, q, stop):
+def _scan(prefix76, target, lo, hi, q, stop, byteorder="big"):
     n = lo
     while n < hi:
         h = hashlib.sha256(hashlib.sha256(
             prefix76 + struct.pack("<I", n)).digest()).digest()
-        if int.from_bytes(h, "big") <= target:
+        if int.from_bytes(h, byteorder) <= target:
             q.put(n)
             stop.set()
             return
@@ -125,13 +125,16 @@ def _scan(prefix76, target, lo, hi, q, stop):
     q.put(None)
 
 
-def grind(prefix76, target, procs=2):
+def grind(prefix76, target, procs=2, height=None, byteorder=None):
     """First nonce with sha256d(prefix76+nonce) meeting target under the
-    fork's integer convention (int.from_bytes(digest, 'big') <= target —
-    the same expression as validate_block's own PoW check). Workers exit
+    AuxPoW integer convention for child height: legacy "big" below
+    auxpow_strict_activation / when None, "little" at/above it
+    (gf.auxpow_byteorder; explicit byteorder overrides). Workers exit
     as soon as any of them finds a hit (shared stop event), so the call
     returns at find time rather than at the end of a scan wave."""
     from multiprocessing import Event
+    if byteorder is None:
+        byteorder = gf.auxpow_byteorder(height) if height is not None else "big"
     q = Queue()
     stop = Event()
     chunk = 1 << 22
@@ -142,7 +145,7 @@ def grind(prefix76, target, procs=2):
             lo = base + i * chunk
             hi = min(lo + chunk, 1 << 32)
             p = Process(target=_scan,
-                        args=(prefix76, target, lo, hi, q, stop))
+                        args=(prefix76, target, lo, hi, q, stop, byteorder))
             p.start()
             ps.append(p)
         remaining = procs

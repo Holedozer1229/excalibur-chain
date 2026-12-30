@@ -728,6 +728,14 @@ def _merkle_branch_root(leaf, branch, index):
     return h
 
 
+def auxpow_byteorder(height):
+    """Parent-hash integer reading for AuxPoW at child height: "little"
+    (Bitcoin convention) only at/above auxpow_strict_activation;
+    legacy "big" below it or when activation is None (inert default).
+    Single source of truth for validator and grind producers."""
+    act = _active.get("auxpow_strict_activation")
+    return "little" if act is not None and height >= act else "big"
+
 def validate_auxpow(blk, prev, height, chain, utxo=None, spent_pairs=None):
     """Validate a block whose PoW is supplied by a parent block.
 
@@ -765,8 +773,7 @@ def validate_auxpow(blk, prev, height, chain, utxo=None, spent_pairs=None):
         return "malformed auxpow attachment"
     if len(phdr) != 80:
         return "auxpow: parent header must be 80 bytes"
-    strict_act = _active.get("auxpow_strict_activation")
-    strict = strict_act is not None and height >= strict_act
+    strict = auxpow_byteorder(height) == "little"
     if strict and cidx != 0:
         return "auxpow: coinbase_index must be 0"
     byteorder = "little" if strict else "big"
