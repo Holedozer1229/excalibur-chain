@@ -1,6 +1,6 @@
 # Sponsored Heights — Live Inventory
 
-Fork tip **71422** · via live RPC · board generated 2026-12-30 18:31 UTC · refreshed hourly.
+Fork tip **71454** · via live RPC · board generated 2026-12-30 19:08 UTC · refreshed hourly.
 
 Every height below is for sale at the price shown — the same
 price the payment watcher enforces (see [SPONSOR.md](SPONSOR.md)
@@ -12,38 +12,6 @@ sponsored block: height 25,889, delivered 2026-10-23).
 
 | Height | Price (sats) | Price (BTC) | Status |
 |-------:|-------------:|------------:|:-------|
-| 71424 | 21,000 | 0.00021 | OPEN |
-| 71425 | 21,000 | 0.00021 | OPEN |
-| 71426 | 21,000 | 0.00021 | OPEN |
-| 71427 | 21,000 | 0.00021 | OPEN |
-| 71428 | 21,000 | 0.00021 | OPEN |
-| 71429 | 21,000 | 0.00021 | OPEN |
-| 71430 | 21,000 | 0.00021 | OPEN |
-| 71431 | 21,000 | 0.00021 | OPEN |
-| 71432 | 21,000 | 0.00021 | OPEN |
-| 71433 | 21,000 | 0.00021 | OPEN |
-| 71434 | 21,000 | 0.00021 | OPEN |
-| 71435 | 21,000 | 0.00021 | OPEN |
-| 71436 | 21,000 | 0.00021 | OPEN |
-| 71437 | 21,000 | 0.00021 | OPEN |
-| 71438 | 21,000 | 0.00021 | OPEN |
-| 71439 | 21,000 | 0.00021 | OPEN |
-| 71440 | 21,000 | 0.00021 | OPEN |
-| 71441 | 21,000 | 0.00021 | OPEN |
-| 71442 | 21,000 | 0.00021 | OPEN |
-| 71443 | 21,000 | 0.00021 | OPEN |
-| 71444 | 21,000 | 0.00021 | OPEN |
-| 71445 | 21,000 | 0.00021 | OPEN |
-| 71446 | 21,000 | 0.00021 | OPEN |
-| 71447 | 21,000 | 0.00021 | OPEN |
-| 71448 | 21,000 | 0.00021 | OPEN |
-| 71449 | 21,000 | 0.00021 | OPEN |
-| 71450 | 21,000 | 0.00021 | OPEN |
-| 71451 | 21,000 | 0.00021 | OPEN |
-| 71452 | 21,000 | 0.00021 | OPEN |
-| 71453 | 21,000 | 0.00021 | OPEN |
-| 71454 | 21,000 | 0.00021 | OPEN |
-| 71455 | 21,000 | 0.00021 | OPEN |
 | 71456 | 21,000 | 0.00021 | OPEN |
 | 71457 | 21,000 | 0.00021 | OPEN |
 | 71458 | 21,000 | 0.00021 | OPEN |
@@ -132,11 +100,45 @@ sponsored block: height 25,889, delivered 2026-10-23).
 | 71541 | 21,000 | 0.00021 | OPEN |
 | 71542 | 21,000 | 0.00021 | OPEN |
 | 71543 | 21,000 | 0.00021 | OPEN |
+| 71544 | 21,000 | 0.00021 | OPEN |
+| 71545 | 21,000 | 0.00021 | OPEN |
+| 71546 | 21,000 | 0.00021 | OPEN |
+| 71547 | 21,000 | 0.00021 | OPEN |
+| 71548 | 21,000 | 0.00021 | OPEN |
+| 71549 | 21,000 | 0.00021 | OPEN |
+| 71550 | 21,000 | 0.00021 | OPEN |
+| 71551 | 21,000 | 0.00021 | OPEN |
+| 71552 | 21,000 | 0.00021 | OPEN |
+| 71553 | 21,000 | 0.00021 | OPEN |
+| 71554 | 21,000 | 0.00021 | OPEN |
+| 71555 | 21,000 | 0.00021 | OPEN |
+| 71556 | 21,000 | 0.00021 | OPEN |
+| 71557 | 21,000 | 0.00021 | OPEN |
+| 71558 | 21,000 | 0.00021 | OPEN |
+| 71559 | 21,000 | 0.00021 | OPEN |
+| 71560 | 21,000 | 0.00021 | OPEN |
+| 71561 | 21,000 | 0.00021 | OPEN |
+| 71562 | 21,000 | 0.00021 | OPEN |
+| 71563 | 21,000 | 0.00021 | OPEN |
+| 71564 | 21,000 | 0.00021 | OPEN |
+| 71565 | 21,000 | 0.00021 | OPEN |
+| 71566 | 21,000 | 0.00021 | OPEN |
+| 71567 | 21,000 | 0.00021 | OPEN |
+| 71568 | 21,000 | 0.00021 | OPEN |
+| 71569 | 21,000 | 0.00021 | OPEN |
+| 71570 | 21,000 | 0.00021 | OPEN |
+| 71571 | 21,000 | 0.00021 | OPEN |
+| 71572 | 21,000 | 0.00021 | OPEN |
+| 71573 | 21,000 | 0.00021 | OPEN |
+| 71574 | 21,000 | 0.00021 | OPEN |
+| 71575 | 21,000 | 0.00021 | OPEN |
 
 ## Dedications
 
 - Height **63,000** — dedicated to **Hal Finney**. Memorial dedication by the founder: first Bitcoin transaction recipient, 2009. Not sold.
-- Height **64,000** — dedicated to **Headline Block**. Genesis-style headline dedication by the founder. Not sold.
+- Height **65,000** — dedicated to **Headline Block 65000**. Dedication by the founder: Dec 19 2026 post-quantum upgrade debate; EXCAL already runs hash-only locks. Not sold. Re-registered at 65000 after 64000 sealed untagged (registration entry was missing).
+- Height **66,000** — dedicated to **First-taker naming slot 66000**. Promised in the Dec 20 2026 Offer post (Nostr 38a28c11, GitHub #25): first completed swap taker gets named in block 66000 coinbase. Lock is coinbase_lock_for_height(66000), same master-secret derivation as 65000 (verified: derivation reproduces the deployed 65000 lock exactly). If a taker completes before 66000 seals, replace tag with the taker's name before sealing; if none, this open-slot tag seals and stays truthful.
+- Height **75,000** — dedicated to **First-taker naming slot 75000**. Renewal after 66,000 and 70,000 sealed open with no taker. If a taker completes a swap before 75,000 seals, replace tag with taker name before sealing; if none, open-slot tag seals truthful.
 
 Next round height: **72,000** (0.01 BTC). The named premium lots (26,400, 30,000, 0.05 BTC) are behind the tip.
 Round heights (every 1,000th) are 0.01 BTC; all others
