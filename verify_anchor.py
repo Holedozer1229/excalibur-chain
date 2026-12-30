@@ -14,6 +14,10 @@ import argparse, hashlib, json, os, re, struct, sys, time
 
 STRICT_ACTIVATION = 71261
 AUXPOW_MAGIC = b"\xfa\xbe" + b"mm"
+# 13-Word Prophecy Axiom — PUBLIC provenance/domain separator, NOT secret
+# entropy. Published words carry zero secret bits; never derive locks from them.
+PROPHECY_AXIOM = "sword legend pull magic kingdom artist stone destroy forget fire steel honey question"
+PROPHECY_AXIOM_SHA256 = "87da299f5969e0e38e85840ff13b9aef2044dbfcfed1295a6d042a3bcc6b9181"
 H_RE = re.compile(r'"height":\s*(\d+)')
 HASH_RE = re.compile(r'"hash":\s*"([0-9a-fA-F]{64})"')
 PREV_RE = re.compile(r'"prev":\s*"([0-9a-fA-F]{64})"')
@@ -98,6 +102,11 @@ def main():
     else:
         report("SKIP", "strict AuxPoW checks", f"height < {STRICT_ACTIVATION} (legacy rules)")
 
+    # Prophecy Axiom provenance check (public words, zero secret entropy)
+    got_axiom = hashlib.sha256(PROPHECY_AXIOM.encode()).hexdigest()
+    report("PASS" if got_axiom == PROPHECY_AXIOM_SHA256 else "FAIL",
+           "prophecy axiom hash", got_axiom[:16] + "… public provenance, not secret entropy")
+
     # Anchor Record cross-check
     if a.anchor:
         rec = json.load(open(a.anchor))
@@ -111,7 +120,7 @@ def main():
                 report("FAIL", f"draft hash {name}", "file missing"); continue
             got = hashlib.sha256(open(p, "rb").read()).hexdigest()
             report("PASS" if got == want else "FAIL", f"draft hash {name}", got[:16] + "…")
-        for field in ("btc_tip_height", "btc_tip_hash", "exposure_counter", "canary_status"):
+        for field in ("btc_tip_height", "btc_tip_hash", "exposure_counter", "canary_status", "prophecy_axiom_sha256"):
             report("PASS" if field in rec else "SKIP", f"anchor field {field}",
                    str(rec.get(field, "absent")))
     else:
