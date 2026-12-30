@@ -169,13 +169,20 @@ def build_parent(child_hash, btc_tip_hash, btc_height, btc_bits, t):
     Returns (coinbase_raw, header_prefix76)."""
     blob = (b"\xfa\xbe" + b"mm" + child_hash
             + (1).to_bytes(4, "little") + (0).to_bytes(4, "little"))
+    # Strict AuxPoW gate (auxpow_strict_activation) requires the exact
+    # OP_RETURN commitment as a coinbase OUTPUT: 6a 2c || blob (44-byte
+    # push). The legacy scriptSig blob above is kept so pre-activation
+    # (legacy "big") validation of these parents is unchanged.
+    commitment_script = b"\x6a\x2c" + blob
+    assert len(blob) == 44 and len(commitment_script) == 46
     script = (_push((btc_height + 1).to_bytes(3, "little"))
               + _push(b"P9-SNIPER") + _push(blob))
     cb = txscript.ser_tx({
         "version": 1,
         "vin": [{"prev": b"\x00" * 32, "idx": 0xFFFFFFFF,
                  "script": script, "seq": 0xFFFFFFFF}],
-        "vout": [{"value": 312500000, "script": PAYOUT_SCRIPT}],
+        "vout": [{"value": 312500000, "script": PAYOUT_SCRIPT},
+                 {"value": 0, "script": commitment_script}],
         "locktime": 0})
     merkle = gf.txid(cb)
     prefix = (struct.pack("<I", 1) + bytes.fromhex(btc_tip_hash)[::-1]
