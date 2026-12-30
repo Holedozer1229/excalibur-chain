@@ -19,17 +19,32 @@ no new dependencies). Two producers are ported:
 | `grace_miner.py` | Removed the hardcoded `/home/hatch/workspace/your_files` fallback `sys.path` line. (`genealogy_verify.py` was already portable: `EXCAL_CHAIN_FILE` env / CLI path / script-dir `chain.jsonl`.) |
 | `mempool.py`, `chainstate.py`, `p2p.py`, `node_rpc.py`, `utxodb.py`, `spent_leaf_registry.py`, `wallet_crypto.py`, `caduceus.py` (new in repo, verbatim live copies) | The node import closure `excalibur.py` needs. The repo previously held none of these (nor `excalibur.py` / `fork_sniper.py` / `fork_child.py` at all); the branch adds them from the live VM copies. No Unix-only stdlib in any of them (no `fcntl`, `os.fork`, `pwd`, `termios`); `signal.SIGTERM`/`SIGINT` handlers in `excalibur.py` are valid on Windows Python. |
 | `btc_core6f.c` (new in repo, verbatim live copy) | The C grind core source, so the MinGW build below is actionable. |
+| `btc_core6.c` (verbatim live copy) | Stock little-endian (Bitcoin-convention) grind core, selected by the sniper at strict AuxPoW heights (`auxpow_strict_activation`); differs from `btc_core6f.c` only in the primary-target comparison. Build both so strict activation never falls back to the slow Python grind. |
 
-## Building btc_core6f.exe (MinGW-w64) — optional, faster grind
+## Building btc_core6f.exe / btc_core6.exe (MinGW-w64) — optional, faster grind
 
-The sniper works without it (Python fallback), but the C core is ~100x
-faster. On the laptop, in an **MSYS2 UCRT64** terminal:
+The sniper works without them (Python fallback), but the C cores are
+~100x faster. `btc_core6f` grinds legacy (big-endian) heights;
+`btc_core6` grinds strict AuxPoW (little-endian) heights. On the
+laptop, in an **MSYS2 UCRT64** terminal:
 
 ```
 pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-openssl
 cd C:\Users\gregj\PycharmProjects\excalibur-chain
 gcc -O3 -march=native -o btc_core6f.exe btc_core6f.c -lcrypto -pthread
+gcc -O3 -march=native -o btc_core6.exe btc_core6.c -lcrypto -pthread
 ```
+
+POSIX equivalent:
+
+```
+gcc -O3 -march=native -o btc_core6f btc_core6f.c -lcrypto -pthread
+gcc -O3 -march=native -o btc_core6 btc_core6.c -lcrypto -pthread
+```
+
+Verify byte-order correctness (compiles both, grinds a synthetic
+header, cross-checks opposite readings): `python3 -m unittest
+test_btc_core6_stock -v`.
 
 Notes:
 
