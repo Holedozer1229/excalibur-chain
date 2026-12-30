@@ -84,7 +84,7 @@ NETWORKS = {
         "auxpow_activation": 23785,
         # Forward-only hardened AuxPoW gate (set above live tip before deploy;
         # None keeps all blocks on the legacy rules until activated).
-        "auxpow_strict_activation": None,
+        "auxpow_strict_activation": 71261,  # set 2026-12-30, live tip 71141 + 120, Lux directed
         "min_bits": 0x1f000100,   # CPU-findable; ~2^24 hashes per block
         "rpc_port": 9432,
         "p2p_port": 9433,
