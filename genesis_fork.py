@@ -82,6 +82,9 @@ NETWORKS = {
         # validate_auxpow). Normal self-mined blocks are unaffected at
         # every height; heights below this never accept auxpow blocks.
         "auxpow_activation": 23785,
+        # Forward-only hardened AuxPoW gate (set above live tip before deploy;
+        # None keeps all blocks on the legacy rules until activated).
+        "auxpow_strict_activation": None,
         "min_bits": 0x1f000100,   # CPU-findable; ~2^24 hashes per block
         "rpc_port": 9432,
         "p2p_port": 9433,
@@ -762,12 +765,23 @@ def validate_auxpow(blk, prev, height, chain, utxo=None, spent_pairs=None):
         return "malformed auxpow attachment"
     if len(phdr) != 80:
         return "auxpow: parent header must be 80 bytes"
-    if int.from_bytes(sha256d(phdr), "big") > bits_to_target(blk["bits"]):
+    strict_act = _active.get("auxpow_strict_activation")
+    strict = strict_act is not None and height >= strict_act
+    if strict and cidx != 0:
+        return "auxpow: coinbase_index must be 0"
+    byteorder = "little" if strict else "big"
+    if int.from_bytes(sha256d(phdr), byteorder) > bits_to_target(blk["bits"]):
         return "auxpow: parent hash above child target"
     # AuxPoW proves work for this child only. The parent chain's compact
     # target and consensus are outside this verifier's scope.
     if _merkle_branch_root(txid(pcb), branch, cidx) != phdr[36:68]:
         return "auxpow: coinbase branch does not reach parent merkle root"
+    if strict:
+        expected_push = (b"\x6a\x2c" + AUXPOW_MAGIC + _header_hash_of(blk)
+                         + struct.pack("<II", 1, 0))
+        if expected_push not in pcb:
+            return "auxpow: missing OP_RETURN merged-mining commitment"
+        return None
     i = pcb.find(AUXPOW_MAGIC)
     if i < 0:
         return "auxpow: no merged-mining commitment in parent coinbase"
