@@ -1,3 +1,5 @@
+> Historical draft. Review all claims before use.
+
 # AetherionEXCAL — Letter to Coinbase Listing Team
 
 ---
@@ -12,7 +14,7 @@
 
 Dear Coinbase Listing Team,
 
-I am writing to formally request consideration for listing **EXCAL** (AetherionEXCAL) on the Coinbase exchange. EXCAL is a live, production-ready blockchain that combines Bitcoin's proven proof-of-work security with post-quantum cryptographic protections, and we have implemented a complete **Coinbase Rosetta API** integration to facilitate seamless exchange connectivity.
+EXCAL is under evaluation for exchange integration. Rosetta validation remains outstanding.
 
 ## Why EXCAL?
 
@@ -28,21 +30,9 @@ I am writing to formally request consideration for listing **EXCAL** (AetherionE
 
 4. **21 Million Supply Cap** — EXCAL mirrors Bitcoin's supply schedule: 21M max supply, 50 EXCAL initial block subsidy, halving every 210,000 blocks. This creates familiar, predictable tokenomics for traders and investors.
 
-## Rosetta API Compliance
+## Rosetta status
 
-We understand that Coinbase values standardized, well-documented APIs for blockchain integration. That is why we have implemented a **complete Coinbase Rosetta API** configuration:
-
-- **Data API** — Full support for network status, block retrieval, transaction listing, mempool queries, and account balance lookups
-- **Construction API** — Complete transaction building pipeline: derive, preprocess, metadata, payloads, combine, and parse
-- **Configuration Files** — All Rosetta CLI configuration files are provided and validated
-- **Standard Error Codes** — Consistent error handling following Rosetta specification
-
-All Rosetta configuration files are available in the `coinbase/` directory of our repository and can be validated using the Rosetta CLI:
-
-```bash
-rosetta-cli check:data --configuration-file coinbase/rosetta-cli/config.json --network mainnet
-rosetta-cli check:construction --configuration-file coinbase/rosetta-cli/config.json --network mainnet
-```
+E-08 remains NOT VERIFIED. See [synthetic coverage](rosetta.md). Production integration and independent validation are outstanding.
 
 ## Security Posture
 
@@ -92,7 +82,7 @@ We want to be transparent: EXCAL currently has no established market and no pric
 
 - A **live, verifiable blockchain** with 25,600+ blocks of proof-of-work
 - **Post-quantum security** that protects against future quantum computing threats
-- **Full Rosetta API compliance** for straightforward exchange integration
+- Independent Rosetta validation remains outstanding.
 - **Complete transparency** — all code, data, and decisions are public and auditable
 
 ## Next Steps
@@ -110,7 +100,7 @@ We would welcome the opportunity to:
 - **GitHub:** https://github.com/excalibur-chain/excalibur-chain
 - **Rosetta Files:** `coinbase/` directory in the repository
 
-Thank you for your time and consideration. We believe EXCAL's post-quantum security, Bitcoin-compatible mining, and Rosetta API compliance make it a strong candidate for Coinbase listing. We look forward to the possibility of working together.
+Thank you for your time and consideration.
 
 Sincerely,
 

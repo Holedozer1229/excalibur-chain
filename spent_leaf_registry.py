@@ -199,3 +199,9 @@ if __name__ == "__main__":
         print("spent_leaf_registry self-test: PASSED")
     finally:
         os.unlink(tmp_path)
+
+
+def pair_key(root: bytes, index: int) -> str:
+    """ChainState's in-memory key. The JSONL registry format is unchanged."""
+    SpentLeafRegistry._validate_pair(root, index)
+    return f"{root.hex()}:{index}"

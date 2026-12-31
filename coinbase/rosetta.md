@@ -1,152 +1,41 @@
-# EXCAL Rosetta API Implementation
+# EXCAL Rosetta synthetic conformance
 
-## Overview
+E-08 remains **NOT VERIFIED**. This is an isolated exercise of EXCAL validation and Rosetta message formats. The old JSON configurations are historical proposals. Both configured networks remain offline. No release, listing, external validation or production service is implied.
 
-This directory contains the complete [Coinbase Rosetta](https://www.coinbase.com/cloud/developers/rosetta) implementation for the **AetherionEXCAL** blockchain. Rosetta is an open-source framework that provides a standardized API for blockchain connectivity, enabling seamless integration with exchanges, wallets, and enterprise systems.
+## Reproduce from the project root
 
-## File Structure
+Use Python 3.12 in a clean temporary checkout. Neither command requires an existing wallet.
 
-```
-coinbase/
-├── rosetta-config.json        # Main Rosetta API configuration
-├── rosetta-cli/
-│   ├── config.json            # Rosetta CLI configuration
-│   ├── mainnet.json           # Mainnet network definition
-│   ├── testnet.json           # Testnet network definition
-│   └── bootstrap_tx.json      # Genesis bootstrap transaction
-├── README.md                  # This file
-├── rosetta.md                 # Detailed Rosetta API documentation
-├── listing-proposal.md        # Exchange listing proposal document
-└── coinbase-listing-letter.md # Formal letter to Coinbase listing team
+```sh
+python skynet_autonomous_node.py --rosetta-selftest
+python excal_wallet.py --rosetta-selftest
+python -m PyInstaller -y AetherionEXCAL-AutonomousNode.spec
+python -m PyInstaller -y AetherionEXCAL.spec
+dist/AetherionEXCAL-AutonomousNode --rosetta-selftest
+dist/AetherionEXCAL --rosetta-selftest
 ```
 
-## Network Parameters
+For the separate HTTP schema check, install jsonschema and obtain [api.json from Mesh v1.4.13](https://github.com/coinbase/mesh-specifications/blob/v1.4.13/api.json). The runner checks its SHA-256 before use.
 
-| Parameter | Mainnet | Testnet |
-|---|---|---|
-| Blockchain | `excal` | `excal` |
-| Network | `mainnet` | `testnet` |
-| Currency | `EXCAL` | `TEXCAL` |
-| Decimals | 8 | 8 |
-| Genesis Block | 0 | 0 |
-| Block Time | 60 seconds | 60 seconds |
-| Max Supply | 21,000,000 | Unlimited |
-
-## Operation Types
-
-| Type | Description | Fungible |
-|---|---|---|
-| `transfer` | Standard EXCAL transfer between addresses | Yes |
-| `coinbase` | Block reward distribution | Yes |
-| `nft_mint` | NFT minting operation | No |
-| `bridge` | Cross-chain bridge transaction | No |
-| `fee` | Transaction fee deduction | Yes |
-
-## Address Format
-
-EXCAL uses **20-character uppercase hexadecimal** addresses derived from SHA-256 hash-only signatures. Example:
-
-```
-A1B2C3D4E5F6A7B8C9D0
+```sh
+python coinbase/tests/check_synthetic.py api.json http.json
 ```
 
-## Running the Rosetta CLI
+For interactive testing use either entry point with only `--rosetta-synthetic`. It listens on 127.0.0.1 port 18087 until interrupted. Do not expose or proxy this development server. For example, in a second shell run
 
-### Prerequisites
-
-- [Rosetta CLI](https://github.com/coinbase/rosetta-cli) installed
-- Rosetta API server running locally
-
-### Data Check
-
-```bash
-# Validate mainnet configuration
-rosetta-cli check:data --configuration-file coinbase/rosetta-cli/config.json --network mainnet
-
-# Validate testnet configuration
-rosetta-cli check:data --configuration-file coinbase/rosetta-cli/config.json --network testnet
+```sh
+curl -sS -H 'Content-Type: application/json' -d '{"network_identifier":{"blockchain":"excal","network":"synthetic"}}' http://127.0.0.1:18087/network/status
 ```
 
-### Construction Check
+## Coverage and boundaries
 
-```bash
-# Validate transaction construction
-rosetta-cli check:construction --configuration-file coinbase/rosetta-cli/config.json --network mainnet
-```
+* Network list, options and status describe only excal/synthetic. TEXCAL amounts use eight decimals and integer strings.
+* POST /block and /block/transaction expose two deterministic fixture records with synthetic hashes and timestamps. The initial reward has native height zero. The transfer uses a mature height context of 60002. There are no intervening fixture records. The validator receives an artificial subsidy. Native transaction identifiers come from txscript.
+* POST /account/balance and /account/coins expose three fixture scripts as script-prefixed hex. Balances include immature rewards. Coins represent unspent outputs without a spendability guarantee. Inputs debit the full amount. Outputs credit recipients. Their difference is the fee. No separate fee debit occurs.
+* POST /mempool and /mempool/transaction use fixture state. The in-process test rolls back and replays the spend. The interactive server starts with an empty pool.
+* POST /construction/{derive,preprocess,metadata,payloads,combine,parse,hash} exercises compressed PKH with one fixed, already replayed transfer. The static test key is public and must never receive funds. No user keys are accepted for signing. POST /construction/submit always refuses. Trifold is tested inside EXCAL validation only. NFT and bridge construction are unsupported.
+* SkyNetClient peer responses and the vault module are replaced in the self-test. Peer discovery logic runs without starting network workers. No synchronization or real partition result is claimed.
+* A separate ChainState test uses a disposable directory, testnet genesis, easy proof of work, activation at height one and the native 100-block maturity interval. It disables legacy chain-file import in that process. It solves each candidate and calls submit_block directly without a mempool. No production parameters are written. The competing branch test distinguishes active leaves from durable signing history.
+* OpenAPI checks use Draft 4 structural validation of selected request and response bodies. They do not establish protocol semantics or official CLI conformance.
 
-### Offline Construction Check
-
-```bash
-# Validate offline transaction building
-rosetta-cli check:construction:offline --configuration-file coinbase/rosetta-cli/config.json --network mainnet
-```
-
-## API Endpoints
-
-The Rosetta API exposes the following endpoints:
-
-| Endpoint | Method | Description |
-|---|---|---|
-| `/network/list` | POST | List supported networks |
-| `/network/status` | POST | Get network status and genesis block |
-| `/block` | POST | Get block by identifier |
-| `/block/transactions` | POST | Get transactions in a block |
-| `/mempool` | POST | Get mempool contents |
-| `/mempool/transaction` | POST | Get specific mempool transaction |
-| `/account/balance` | POST | Get account balance |
-| `/construction/derive` | POST | Derive account from public key |
-| `/construction/preprocess` | POST | Preprocess transaction metadata |
-| `/construction/metadata` | POST | Get transaction metadata |
-| `/construction/payloads` | POST | Build transaction payloads |
-| `/construction/combine` | POST | Combine signed payloads |
-| `/construction/parse` | POST | Parse raw transaction |
-
-## Security
-
-- **AES-256-GCM** encryption for all key storage and network messaging
-- **SHA-256 hash-only** signatures — no elliptic curves in the spend path
-- **scrypt KDF** (N=2^14) for passphrase-derived key encryption
-- **Post-quantum Trifold** signatures for block-level countersigning
-
-## Integration Guide
-
-### 1. Start the Rosetta Server
-
-Deploy the Rosetta API server pointing to the EXCAL chain data:
-
-```bash
-# Example (implementation-specific)
-rosetta-server --config coinbase/rosetta-config.json
-```
-
-### 2. Run Validation
-
-```bash
-rosetta-cli check:data --configuration-file coinbase/rosetta-cli/config.json --network mainnet
-```
-
-### 3. Integrate with Exchange
-
-Use the Rosetta API endpoints to:
-- Query balances and transaction history
-- Build and sign transactions
-- Monitor mempool and block confirmations
-
-## Compliance
-
-This implementation follows the [Coinbase Rosetta Specification v1.4.0](https://www.coinbase.com/cloud/developers/rosetta) and provides:
-
-- ✅ Complete Data API (network, blocks, transactions, accounts, mempool)
-- ✅ Complete Construction API (derive, preprocess, payloads, combine, parse)
-- ✅ Standard error codes and messages
-- ✅ Currency and operation type definitions
-- ✅ Bootstrap transaction for genesis block
-
-## References
-
-- [Coinbase Rosetta Documentation](https://www.coinbase.com/cloud/developers/rosetta)
-- [Rosetta GitHub Repository](https://github.com/coinbase/rosetta)
-- [AetherionEXCAL Documentation](https://www.aetherion-oracle.com)
-- [EXCAL Tokenomics](../TOKENOMICS.md)
-- [EXCAL Governance](../GOVERNANCE.md)
-- [EXCAL Security Audit](../AUDIT.md)
+Still required are independently verified chain identity and release builds, canonical live indexing and reorg reconciliation, spendable coin selection, reviewed signing vectors and authorization coverage, controlled submission on a dedicated test network, real peer convergence, official CLI checks and independent review. Bitcoin Core submitblock is a separate target.

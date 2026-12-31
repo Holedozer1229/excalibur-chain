@@ -39,6 +39,13 @@ Usage:
     python skynet_autonomous_node.py --daemon
 """
 
+# Run before wallet, vault, peer discovery or daemon initialization.
+if __name__ == "__main__":
+    import sys as _sys
+    if any(arg.startswith("--rosetta-") for arg in _sys.argv[1:]):
+        from excal_rosetta import main as _rosetta_main
+        raise SystemExit(_rosetta_main(_sys.argv[1:]))
+
 import argparse
 import hashlib
 import json
