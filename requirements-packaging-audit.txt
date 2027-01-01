@@ -1,0 +1,3 @@
+# Proposed local audit toolchain; not a release lock. Use an approved platform wheelhouse.
+-r requirements.txt
+pyinstaller==6.22.3
