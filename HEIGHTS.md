@@ -1,6 +1,6 @@
 # Sponsored Heights — Live Inventory
 
-Fork tip **73954** · via live RPC · board generated 2027-01-01 14:30 UTC · refreshed hourly.
+Fork tip **74005** · via live RPC · board generated 2027-01-01 15:30 UTC · refreshed hourly.
 
 Every height below is for sale at the price shown — the same
 price the payment watcher enforces (see [SPONSOR.md](SPONSOR.md)
@@ -12,57 +12,6 @@ sponsored block: height 25,889, delivered 2026-10-23).
 
 | Height | Price (sats) | Price (BTC) | Status |
 |-------:|-------------:|------------:|:-------|
-| 73956 | 21,000 | 0.00021 | OPEN |
-| 73957 | 21,000 | 0.00021 | OPEN |
-| 73958 | 21,000 | 0.00021 | OPEN |
-| 73959 | 21,000 | 0.00021 | OPEN |
-| 73960 | 21,000 | 0.00021 | OPEN |
-| 73961 | 21,000 | 0.00021 | OPEN |
-| 73962 | 21,000 | 0.00021 | OPEN |
-| 73963 | 21,000 | 0.00021 | OPEN |
-| 73964 | 21,000 | 0.00021 | OPEN |
-| 73965 | 21,000 | 0.00021 | OPEN |
-| 73966 | 21,000 | 0.00021 | OPEN |
-| 73967 | 21,000 | 0.00021 | OPEN |
-| 73968 | 21,000 | 0.00021 | OPEN |
-| 73969 | 21,000 | 0.00021 | OPEN |
-| 73970 | 21,000 | 0.00021 | OPEN |
-| 73971 | 21,000 | 0.00021 | OPEN |
-| 73972 | 21,000 | 0.00021 | OPEN |
-| 73973 | 21,000 | 0.00021 | OPEN |
-| 73974 | 21,000 | 0.00021 | OPEN |
-| 73975 | 21,000 | 0.00021 | OPEN |
-| 73976 | 21,000 | 0.00021 | OPEN |
-| 73977 | 21,000 | 0.00021 | OPEN |
-| 73978 | 21,000 | 0.00021 | OPEN |
-| 73979 | 21,000 | 0.00021 | OPEN |
-| 73980 | 21,000 | 0.00021 | OPEN |
-| 73981 | 21,000 | 0.00021 | OPEN |
-| 73982 | 21,000 | 0.00021 | OPEN |
-| 73983 | 21,000 | 0.00021 | OPEN |
-| 73984 | 21,000 | 0.00021 | OPEN |
-| 73985 | 21,000 | 0.00021 | OPEN |
-| 73986 | 21,000 | 0.00021 | OPEN |
-| 73987 | 21,000 | 0.00021 | OPEN |
-| 73988 | 21,000 | 0.00021 | OPEN |
-| 73989 | 21,000 | 0.00021 | OPEN |
-| 73990 | 21,000 | 0.00021 | OPEN |
-| 73991 | 21,000 | 0.00021 | OPEN |
-| 73992 | 21,000 | 0.00021 | OPEN |
-| 73993 | 21,000 | 0.00021 | OPEN |
-| 73994 | 21,000 | 0.00021 | OPEN |
-| 73995 | 21,000 | 0.00021 | OPEN |
-| 73996 | 21,000 | 0.00021 | OPEN |
-| 73997 | 21,000 | 0.00021 | OPEN |
-| 73998 | 21,000 | 0.00021 | OPEN |
-| 73999 | 21,000 | 0.00021 | OPEN |
-| 74000 | 1,000,000 | 0.01000 | OPEN — round height |
-| 74001 | 21,000 | 0.00021 | OPEN |
-| 74002 | 21,000 | 0.00021 | OPEN |
-| 74003 | 21,000 | 0.00021 | OPEN |
-| 74004 | 21,000 | 0.00021 | OPEN |
-| 74005 | 21,000 | 0.00021 | OPEN |
-| 74006 | 21,000 | 0.00021 | OPEN |
 | 74007 | 21,000 | 0.00021 | OPEN |
 | 74008 | 21,000 | 0.00021 | OPEN |
 | 74009 | 21,000 | 0.00021 | OPEN |
@@ -132,6 +81,57 @@ sponsored block: height 25,889, delivered 2026-10-23).
 | 74073 | 21,000 | 0.00021 | OPEN |
 | 74074 | 21,000 | 0.00021 | OPEN |
 | 74075 | 21,000 | 0.00021 | OPEN |
+| 74076 | 21,000 | 0.00021 | OPEN |
+| 74077 | 21,000 | 0.00021 | OPEN |
+| 74078 | 21,000 | 0.00021 | OPEN |
+| 74079 | 21,000 | 0.00021 | OPEN |
+| 74080 | 21,000 | 0.00021 | OPEN |
+| 74081 | 21,000 | 0.00021 | OPEN |
+| 74082 | 21,000 | 0.00021 | OPEN |
+| 74083 | 21,000 | 0.00021 | OPEN |
+| 74084 | 21,000 | 0.00021 | OPEN |
+| 74085 | 21,000 | 0.00021 | OPEN |
+| 74086 | 21,000 | 0.00021 | OPEN |
+| 74087 | 21,000 | 0.00021 | OPEN |
+| 74088 | 21,000 | 0.00021 | OPEN |
+| 74089 | 21,000 | 0.00021 | OPEN |
+| 74090 | 21,000 | 0.00021 | OPEN |
+| 74091 | 21,000 | 0.00021 | OPEN |
+| 74092 | 21,000 | 0.00021 | OPEN |
+| 74093 | 21,000 | 0.00021 | OPEN |
+| 74094 | 21,000 | 0.00021 | OPEN |
+| 74095 | 21,000 | 0.00021 | OPEN |
+| 74096 | 21,000 | 0.00021 | OPEN |
+| 74097 | 21,000 | 0.00021 | OPEN |
+| 74098 | 21,000 | 0.00021 | OPEN |
+| 74099 | 21,000 | 0.00021 | OPEN |
+| 74100 | 21,000 | 0.00021 | OPEN |
+| 74101 | 21,000 | 0.00021 | OPEN |
+| 74102 | 21,000 | 0.00021 | OPEN |
+| 74103 | 21,000 | 0.00021 | OPEN |
+| 74104 | 21,000 | 0.00021 | OPEN |
+| 74105 | 21,000 | 0.00021 | OPEN |
+| 74106 | 21,000 | 0.00021 | OPEN |
+| 74107 | 21,000 | 0.00021 | OPEN |
+| 74108 | 21,000 | 0.00021 | OPEN |
+| 74109 | 21,000 | 0.00021 | OPEN |
+| 74110 | 21,000 | 0.00021 | OPEN |
+| 74111 | 21,000 | 0.00021 | OPEN |
+| 74112 | 21,000 | 0.00021 | OPEN |
+| 74113 | 21,000 | 0.00021 | OPEN |
+| 74114 | 21,000 | 0.00021 | OPEN |
+| 74115 | 21,000 | 0.00021 | OPEN |
+| 74116 | 21,000 | 0.00021 | OPEN |
+| 74117 | 21,000 | 0.00021 | OPEN |
+| 74118 | 21,000 | 0.00021 | OPEN |
+| 74119 | 21,000 | 0.00021 | OPEN |
+| 74120 | 21,000 | 0.00021 | OPEN |
+| 74121 | 21,000 | 0.00021 | OPEN |
+| 74122 | 21,000 | 0.00021 | OPEN |
+| 74123 | 21,000 | 0.00021 | OPEN |
+| 74124 | 21,000 | 0.00021 | OPEN |
+| 74125 | 21,000 | 0.00021 | OPEN |
+| 74126 | 21,000 | 0.00021 | OPEN |
 
 ## Dedications
 
@@ -140,7 +140,7 @@ sponsored block: height 25,889, delivered 2026-10-23).
 - Height **66,000** — dedicated to **First-taker naming slot 66000**. Promised in the Dec 20 2026 Offer post (Nostr 38a28c11, GitHub #25): first completed swap taker gets named in block 66000 coinbase. Lock is coinbase_lock_for_height(66000), same master-secret derivation as 65000 (verified: derivation reproduces the deployed 65000 lock exactly). If a taker completes before 66000 seals, replace tag with the taker's name before sealing; if none, this open-slot tag seals and stays truthful.
 - Height **75,000** — dedicated to **First-taker naming slot 75000**. Renewal after 66,000 and 70,000 sealed open with no taker. If a taker completes a swap before 75,000 seals, replace tag with taker name before sealing; if none, open-slot tag seals truthful.
 
-Next round height: **74,000** (0.01 BTC). The named premium lots (26,400, 30,000, 0.05 BTC) are behind the tip.
+Next round height: **75,000** (0.01 BTC). The named premium lots (26,400, 30,000, 0.05 BTC) are behind the tip.
 Round heights (every 1,000th) are 0.01 BTC; all others
 0.00021 BTC.
 
