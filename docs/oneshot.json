@@ -19,7 +19,7 @@
   "best_hash": "00000782b9b29d1863c2b82de0e000698eb98639cec0533b582643324e488843",
   "best_note": "20 leading zero bits on this template (tier 3 near-miss). A block needs 79.",
   "odds": "A full 2^32 sweep has about a 7 in 1,000,000,000,000,000 chance of a block. This is a lottery ticket, not a path. One shot per block, winner takes all. The template rolls to a fresh block every ~10 minutes.",
-  "updated_unix": 1798885524,
-  "updated": "2027-01-02 04:25:24 CST",
+  "updated_unix": 1798885812,
+  "updated": "2027-01-02 04:30:12 CST",
   "status": "RUNNING"
 }
