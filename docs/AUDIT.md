@@ -188,15 +188,7 @@ OK
 
 ### Coinbase Rosetta
 
-| File | Purpose | Status |
-|------|---------|--------|
-| rosetta-config.json | Main Rosetta API config | ✅ Ready |
-| rosetta-cli/config.json | CLI configuration | ✅ Ready |
-| rosetta-cli/mainnet.json | Mainnet network definition | ✅ Ready |
-| rosetta-cli/testnet.json | Testnet network definition | ✅ Ready |
-| listing-proposal.md | Exchange listing proposal | ✅ Ready |
-| coinbase-listing-letter.md | Formal listing letter | ✅ Ready |
-| rosetta.md | API documentation | ✅ Complete |
+E-08 remains NOT VERIFIED. See coinbase/rosetta.md for isolated checks.
 
 ---
 
@@ -248,7 +240,7 @@ OK
 16. ✅ **GOVERNANCE.md** — Knights, MuSig2, AI Oracles, NFTs
 17. ✅ **TOKENOMICS.md** — EXCAL, URUU, bonding curve, bridge
 18. ✅ **docs/ synced** — GitHub Pages ready
-19. ✅ **Coinbase Rosetta** — Exchange listing files
+19. **Coinbase Rosetta** — Synthetic tests only
 
 ---
 
@@ -260,7 +252,7 @@ OK
 - 3 executables built and verified
 - All governance, security, and cross-chain modules operational
 - Documentation complete and synced
-- Coinbase Rosetta files ready for exchange integration
+- Independent Rosetta conformance still required
 
 **EXCAL is the new Qrevolution.**
 Visit https://www.aetherion-oracle.com

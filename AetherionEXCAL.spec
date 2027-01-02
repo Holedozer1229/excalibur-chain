@@ -26,12 +26,13 @@ Features:
 
 import sys
 import os
+from pathlib import Path
 
 # ---------------------------------------------------------------------------
 # Blockers
 # ---------------------------------------------------------------------------
-block_cipher = None
-icon_path = os.path.join(os.getcwd(), 'assets', 'aetherion-logo.ico')
+ROOT = Path(SPEC).resolve().parent
+icon_path = str(ROOT / 'assets' / 'aetherion-logo.ico')
 app_icon = icon_path if sys.platform == 'win32' and os.path.exists(icon_path) else None
 platform_excludes = (
     ['darkdetect._mac_detect']
@@ -43,11 +44,15 @@ platform_excludes = (
 # Assembly — the main wallet script
 # ---------------------------------------------------------------------------
 a = Analysis(
-    ['excal_wallet.py'],
-    pathex=[],
+    [str(ROOT / 'excal_wallet.py')],
+    pathex=[str(ROOT)],
     binaries=[],
     datas=[],
     hiddenimports=[
+        # PR #44 synthetic-only fixtures; do not change normal runtime paths.
+        'excal_rosetta',
+        'excal_selftest',
+        'excal_blocktest',
         # Holo-wallet CLI — fused into single executable
         'holo_wallet',
         # Fork node — starts automatically with wallet
@@ -190,8 +195,6 @@ a = Analysis(
         'grace_miner',
         # Fork sniper
         'fork_sniper',
-        # Stratum fork
-        'stratum_fork',
         # P2P layer
         'p2p_layer',
         # Inventory board
@@ -200,12 +203,6 @@ a = Analysis(
         'skynet_autonomous_node',
         # Skynet scalar wave
         'skynet_scalar_wave',
-        # Quantum P2P glue
-        'quantum_p2p_glue',
-        # EREPR protocol
-        'sphinx_os.nexus.erepr_protocol',
-        # Holo wallet
-        'holo_wallet',
         # Secp256k1
         'secp256k1',
         # Wallet crypto
@@ -246,11 +243,10 @@ a = Analysis(
         'riemann_hypothesis_proof',
         # Noble surprise
         'nobel_surprise',
-        # Prometheus metrics
-        'sphinx_os.prometheus_metrics',
+        # Prometheus metrics wiring
         'sphinx_os.metrics_wiring',
     ],
-    hookspath=['hooks'],
+    hookspath=[str(ROOT / 'hooks')],
     hooksconfig={},
     runtime_hooks=[],
     excludes=[
@@ -260,13 +256,11 @@ a = Analysis(
         'pip',
         'ensurepip',
     ] + platform_excludes,
-    win_no_prefer_redirects=False,
-    win_private_assemblies=False,
-    cipher=block_cipher,
     noarchive=False,
+    optimize=0,
 )
 
-pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
+pyz = PYZ(a.pure)
 
 # ---------------------------------------------------------------------------
 # Platform-specific executable
@@ -276,14 +270,13 @@ if sys.platform == 'win32':
         pyz,
         a.scripts,
         a.binaries,
-        a.zipfiles,
         a.datas,
         [],
         name='AetherionEXCAL',
         debug=False,
         bootloader_ignore_signals=False,
         strip=False,
-        upx=True,
+        upx=False,
         upx_exclude=[],
         runtime_tmpdir=None,
         console=True,  # Console for debugging
@@ -299,14 +292,13 @@ else:
         pyz,
         a.scripts,
         a.binaries,
-        a.zipfiles,
         a.datas,
         [],
         name='AetherionEXCAL',
         debug=False,
         bootloader_ignore_signals=False,
         strip=False,
-        upx=True,
+        upx=False,
         upx_exclude=[],
         runtime_tmpdir=None,
         console=True,  # Console for debugging

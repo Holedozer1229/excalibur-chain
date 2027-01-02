@@ -1,8 +1,10 @@
+> Historical draft. Review all claims before use.
+
 # AetherionEXCAL — Exchange Listing Proposal
 
 ## Executive Summary
 
-**AetherionEXCAL** (ticker: **EXCAL**) is a live Bitcoin fork anchored at Bitcoin block 968,698, featuring post-quantum security, responsive difficulty adjustment, and a complete Coinbase Rosetta API implementation. This document outlines the technical, economic, and security foundations that make EXCAL ready for exchange listing.
+EXCAL is under evaluation for exchange integration. Rosetta validation remains outstanding.
 
 **Website:** https://www.aetherion-oracle.com
 
@@ -24,7 +26,7 @@ EXCAL is a production-ready blockchain that combines Bitcoin's proven proof-of-w
 | Responsive DAA | 60-block window | 2,016 blocks |
 | Deep-reorg guard | 100 blocks | None |
 | Cross-chain bridge | Yes (from height 39,200) | No |
-| Rosetta API | Full implementation | N/A |
+| Rosetta API | Synthetic tests only | N/A |
 
 ### The Qrevolution
 
@@ -139,45 +141,9 @@ EXCAL governance is controlled by a sovereign council elected by 3-of-5 threshol
 
 ---
 
-## 5. Rosetta API Compliance
+## 5. Rosetta status
 
-AetherionEXCAL provides a **complete Coinbase Rosetta implementation**:
-
-### Data API
-
-- ✅ `/network/list` — Supported networks
-- ✅ `/network/status` — Network status and genesis
-- ✅ `/block` — Block retrieval by identifier
-- ✅ `/block/transactions` — Transaction listing
-- ✅ `/mempool` — Mempool contents
-- ✅ `/mempool/transaction` — Specific mempool transaction
-- ✅ `/account/balance` — Account balance queries
-
-### Construction API
-
-- ✅ `/construction/derive` — Account derivation from public key
-- ✅ `/construction/preprocess` — Transaction preprocessing
-- ✅ `/construction/metadata` — Transaction metadata
-- ✅ `/construction/payloads` — Payload generation
-- ✅ `/construction/combine` — Signed payload combination
-- ✅ `/construction/parse` — Raw transaction parsing
-
-### Configuration Files
-
-All Rosetta configuration files are provided in the `coinbase/` directory:
-- `rosetta-config.json` — Main API configuration
-- `rosetta-cli/mainnet.json` — Mainnet network definition
-- `rosetta-cli/testnet.json` — Testnet network definition
-- `rosetta-cli/bootstrap_tx.json` — Genesis bootstrap transaction
-
-### Validation
-
-```bash
-rosetta-cli check:data --configuration-file coinbase/rosetta-cli/config.json --network mainnet
-rosetta-cli check:construction --configuration-file coinbase/rosetta-cli/config.json --network mainnet
-```
-
----
+E-08 remains NOT VERIFIED. See [synthetic coverage](rosetta.md). Production integration and independent validation are outstanding.
 
 ## 6. Network Infrastructure
 
@@ -226,7 +192,7 @@ EXCAL has no market and no price. No return is promised or implied. What is on o
 - **Permanence with a pedigree** — A position in a chain anchored to Bitcoin
 - **Post-quantum security** — Hash-only signatures from genesis
 - **Full auditability** — Every claim backed by on-chain evidence
-- **Rosetta compliance** — Standardized API for exchange integration
+- Independent Rosetta validation remains outstanding.
 
 ---
 
